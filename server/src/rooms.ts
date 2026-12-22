@@ -63,6 +63,8 @@ interface SocketMeta {
   roomCode: string;
   playerId: string;
   spectator: boolean;
+  /** A spectator's name + avatar, so they can be given a seat if one opens up. */
+  identity?: PlayerIdentity;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O to avoid confusion
@@ -111,6 +113,8 @@ export class RoomManager {
           return this.rematch(ws);
         case 'startGame':
           return this.startGame(ws, (msg as any).options);
+        case 'changeGame':
+          return this.changeGame(ws, (msg as any).game);
         case 'addBot':
           return this.addBot(ws);
         case 'removeBot':
@@ -204,7 +208,12 @@ export class RoomManager {
     if (seatTaken) {
       // Room is full -> join as a spectator.
       room.spectators.add(ws);
-      this.sockets.set(ws, { roomCode: code, playerId: '', spectator: true });
+      this.sockets.set(ws, {
+        roomCode: code,
+        playerId: '',
+        spectator: true,
+        identity: { name: sanitizeName(msg.player?.name), avatar: sanitizeAvatar(msg.player?.avatar) },
+      });
       this.send(ws, { type: 'joined', code, youId: '', token: '', role: 'spectator' });
       this.cancelCleanup(room);
       this.resumeSeatTimers(room);
@@ -212,16 +221,10 @@ export class RoomManager {
       return;
     }
 
-    const player = this.newPlayer(ws, code, msg.player);
-    player.avatar = freeAvatar(room, player.avatar);
-    room.players.push(player);
-    room.scores[player.id] = 0;
-    this.sockets.set(ws, { roomCode: code, playerId: player.id, spectator: false });
+    this.seatPlayer(room, ws, msg.player);
     this.ensureHost(room);
     this.cancelCleanup(room);
     this.resumeSeatTimers(room);
-
-    this.send(ws, { type: 'joined', code, youId: player.id, token: player.token, role: 'player' });
 
     // Fixed-roster games (exactly N players, like the 2-player games) auto-start
     // once full — whether the room was waiting or finished (a newcomer filling
@@ -233,6 +236,17 @@ export class RoomManager {
       this.startRound(room);
     }
     this.broadcast(room);
+  }
+
+  /** Give a socket its own seat in the room, and tell it who it is. */
+  private seatPlayer(room: Room, ws: WebSocket, identity: PlayerIdentity): void {
+    const { code } = room;
+    const player = this.newPlayer(ws, code, identity);
+    player.avatar = freeAvatar(room, player.avatar);
+    room.players.push(player);
+    room.scores[player.id] = 0;
+    this.sockets.set(ws, { roomCode: code, playerId: player.id, spectator: false });
+    this.send(ws, { type: 'joined', code, youId: player.id, token: player.token, role: 'player' });
   }
 
   private rejoin(ws: WebSocket, token: unknown): void {
@@ -393,12 +407,54 @@ export class RoomManager {
       } else {
         // Someone left the finished game — not enough to replay. Back to the
         // lobby so the remaining player can share the code or add a CPU.
-        room.status = 'waiting';
-        room.gameState = null;
-        room.rematchReady.clear();
-        this.stopGameTimer(room);
+        this.backToLobby(room);
       }
     }
+  }
+
+  private backToLobby(room: Room): void {
+    room.status = 'waiting';
+    room.gameState = null;
+    room.rematchReady.clear();
+    this.stopGameTimer(room);
+    this.stopBots(room);
+  }
+
+  /**
+   * Swap the room to another game between rounds, keeping the code, people and
+   * scores. Always lands in the lobby (even when a 2-player game is already
+   * full) so a mis-tap can be undone and everyone sees what's next.
+   */
+  private changeGame(ws: WebSocket, game: unknown): void {
+    const { room, meta } = this.context(ws) ?? {};
+    if (!room || !meta || meta.spectator) return;
+    const fail = (message: string) => this.send(ws, { type: 'error', message });
+    if (meta.playerId !== room.hostId) return fail('Only the host can change the game.');
+    if (room.status === 'playing') return fail('Finish this game first.');
+    if (typeof game !== 'string' || !Object.hasOwn(GAMES, game)) return fail('Unknown game.');
+    const info = GAMES[game as GameId];
+    const humans = room.players.filter((p) => !p.isBot).length;
+    if (humans > info.maxPlayers) return fail(`${info.name} only seats ${info.maxPlayers}.`);
+
+    room.game = info.id;
+    room.options = {};
+    this.backToLobby(room);
+
+    // Seats go to people first (watchers included); CPUs keep what's left.
+    const seated = Math.min(info.maxPlayers, humans + room.spectators.size);
+    let cpuSeats = GAME_MODULES[info.id].botMove ? info.maxPlayers - seated : 0;
+    room.players = room.players.filter((p) => {
+      if (!p.isBot || cpuSeats-- > 0) return true;
+      delete room.scores[p.id];
+      return false;
+    });
+    for (const s of [...room.spectators].slice(0, seated - humans)) {
+      const identity = this.sockets.get(s)?.identity;
+      if (!identity) continue;
+      room.spectators.delete(s);
+      this.seatPlayer(room, s, identity);
+    }
+    this.broadcast(room);
   }
 
   private startGame(ws: WebSocket, options?: GameOptions): void {
@@ -565,21 +621,14 @@ export class RoomManager {
         this.settleResult(room);
         this.scheduleBots(room); // the new current player may be a CPU
       } else {
-        room.status = 'waiting';
-        room.gameState = null;
-        this.stopGameTimer(room);
-        this.stopBots(room);
+        this.backToLobby(room);
       }
     }
     // A lone human left with only bots behind — clear the bots out too.
     if (room.players.every((p) => p.isBot)) {
       room.players = [];
       room.scores = {};
-      room.status = 'waiting';
-      room.gameState = null;
-      room.rematchReady.clear();
-      this.stopGameTimer(room);
-      this.stopBots(room);
+      this.backToLobby(room);
     }
     this.ensureHost(room);
     this.resolveRematch(room); // the leaver may have been the last holdout

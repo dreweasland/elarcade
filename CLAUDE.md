@@ -49,6 +49,11 @@ non-obvious things that bite when extending the codebase.
 
 ## Gotchas the README glosses over
 
+**Changing game in a room.** The host can swap games from the lobby or a finished round
+(`changeGame` in `rooms.ts`). Code, players and scores carry over, watchers get seats, CPUs stay
+if the new game supports them, and it always returns to the lobby. `GamePicker.tsx` is the shared
+grid for this and the home screen.
+
 **One screen, one roster.** `RoomBar.tsx` holds the slim in-room header. A game whose board lists
 its own players goes in `OWN_ROSTER` (RoomScreen) so the generic strip doesn't repeat them. Size
 square boards with `100dvh - <chrome>` so the whole game fits; `.room-actions` is sticky, so
@@ -85,7 +90,7 @@ Other engine facts worth knowing:
 
 ## Lobby / catalog
 
-The home screen (`HomeScreen.tsx`) is one tile grid, ordered by category, with filter chips. Every
+The home screen (`HomeScreen.tsx`, grid in `GamePicker.tsx`) is one tile grid, ordered by category, with filter chips. Every
 `GAMES` entry needs a **`category`** (one of `CATEGORIES`: strategy/dice/party/cards/race);
 it then auto-slots into the grid and filter chip. The player-count filter/badge is
 **derived** from `minPlayers`/`maxPlayers` (`isDuo`, `playerCountLabel`, `canPlaySolo`) — don't add a

@@ -1021,6 +1021,8 @@ export type ClientMessage =
   | { type: 'move'; move: GameMove }
   | { type: 'rematch' }
   | { type: 'startGame'; options?: GameOptions }
+  /** Host only, between games: same room, code and scores, different game. */
+  | { type: 'changeGame'; game: GameId }
   | { type: 'addBot' }
   | { type: 'removeBot' }
   | { type: 'leaveRoom' }

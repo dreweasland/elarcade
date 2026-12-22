@@ -1,37 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CATEGORIES,
-  canPlaySolo,
-  GAMES,
-  GameId,
-  GameInfo,
-  isDuo,
-  playerCountLabel,
-} from '../../../shared/protocol.ts';
+import { useState } from 'react';
+import { GameId, GAMES } from '../../../shared/protocol.ts';
 import { clearInvite, inviteCode } from '../invite.ts';
 import { sfx } from '../sounds.ts';
 import { useArcade } from '../useArcade.ts';
 import { AvatarIcon } from './AvatarIcon.tsx';
-import { GameIcon } from './GameIcon.tsx';
+import { GamePicker } from './GamePicker.tsx';
 import { AvatarPicker, Identity, NameInput, useIdentity } from './Identity.tsx';
-
-/** Lobby filter chips. Single-select; each is just a predicate over a game. */
-type Filter = { id: string; label: string; test: (g: GameInfo) => boolean };
-
-const FILTERS: Filter[] = [
-  { id: 'all', label: 'All', test: () => true },
-  { id: 'solo', label: 'Play solo', test: canPlaySolo },
-  { id: 'duo', label: '2-player', test: isDuo },
-  { id: 'family', label: 'Family', test: (g) => !isDuo(g) },
-  ...CATEGORIES.map((c) => ({
-    id: c.id,
-    label: c.label,
-    test: (g: GameInfo) => g.category === c.id,
-  })),
-];
-
-/** Every game, grouped by category order so neighbours are alike. */
-const CATALOG = CATEGORIES.flatMap((c) => Object.values(GAMES).filter((g) => g.category === c.id));
+import { Modal } from './Modal.tsx';
 
 /** What the player was trying to do when we had to stop and ask their name. */
 type Intent = { label: string; run: () => void };
@@ -41,15 +16,9 @@ export function HomeScreen() {
   const me = useIdentity();
   const [invite, setInvite] = useState(inviteCode);
   const [code, setCode] = useState('');
-  const [filterId, setFilterId] = useState('all');
   const [picking, setPicking] = useState(false);
   const [intent, setIntent] = useState<Intent | null>(null);
   const connecting = state.status === 'connecting';
-
-  const games = useMemo(
-    () => CATALOG.filter((FILTERS.find((f) => f.id === filterId) ?? FILTERS[0]).test),
-    [filterId],
-  );
 
   function join(roomCode: string) {
     sfx.click();
@@ -139,42 +108,10 @@ export function HomeScreen() {
       </div>
 
       <h2 className="home-title">Choose a game</h2>
-      <div className="game-filters" role="group" aria-label="Filter games">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            className={`chip ${f.id === filterId ? 'active' : ''}`}
-            aria-pressed={f.id === filterId}
-            onClick={() => {
-              setFilterId(f.id);
-              sfx.place();
-            }}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="cabinets">
-        {games.map((g) => (
-          <button
-            key={g.id}
-            className="cabinet"
-            disabled={connecting}
-            onClick={() => withName({ label: `Play ${g.name}`, run: () => create(g.id) })}
-          >
-            <span className="cabinet-icon">
-              <GameIcon id={g.id} />
-            </span>
-            <span className="cabinet-name">{g.name}</span>
-            <span className="cabinet-players">
-              {playerCountLabel(g)}
-              {canPlaySolo(g) && g.minPlayers > 1 && ' or CPU'}
-            </span>
-            <span className="cabinet-tag">{g.tagline}</span>
-          </button>
-        ))}
-      </div>
+      <GamePicker
+        disabled={connecting}
+        onPick={(id) => withName({ label: `Play ${GAMES[id].name}`, run: () => create(id) })}
+      />
 
       {intent && <NameDialog me={me} intent={intent} onClose={() => setIntent(null)} />}
     </div>
@@ -190,18 +127,8 @@ function NameDialog({
   intent: Intent;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  // showModal gives us the focus trap, Escape, and an inert page for free.
-  useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
-  }, []);
   return (
-    <dialog
-      ref={ref}
-      className="panel name-dialog"
-      onClose={onClose}
-      onClick={(e) => e.target === ref.current && ref.current.close()}
-    >
+    <Modal className="name-dialog" label="Who's playing?" onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -217,6 +144,6 @@ function NameDialog({
           {intent.label}
         </button>
       </form>
-    </dialog>
+    </Modal>
   );
 }

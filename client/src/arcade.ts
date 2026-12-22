@@ -108,6 +108,10 @@ export class ArcadeConnection {
     this.sendNow({ type: 'startGame', options });
   }
 
+  changeGame(game: GameId): void {
+    this.sendNow({ type: 'changeGame', game });
+  }
+
   addBot(): void {
     this.sendNow({ type: 'addBot' });
   }

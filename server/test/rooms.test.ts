@@ -154,3 +154,69 @@ test('everyone in a room gets a different avatar', () => {
   solo.say({ type: 'addBot' });
   assert.notEqual(solo.room.players[0].avatar, solo.room.players[1].avatar);
 });
+
+/** Finish a tic-tac-toe game; whoever moves first wins. Returns the winner's id. */
+function finishTicTacToe(players: ReturnType<typeof seat>['players']): string {
+  for (const cell of [0, 3, 1, 4, 2]) {
+    const { turn } = players[0].game;
+    players.find((p) => p.id === turn)!.say({ type: 'move', move: { cell } });
+  }
+  assert.equal(players[0].room.status, 'finished');
+  return players[0].game.winner;
+}
+
+test('changing game keeps the code, players and scores, and seats watchers', () => {
+  const { players, connect, code } = seat('ticTacToe', 2);
+  const watcher = connect();
+  watcher.say({ type: 'joinRoom', code, player: { name: 'Watcher', avatar: 'dog' } });
+  assert.equal(watcher.last('joined').role, 'spectator');
+  const winner = finishTicTacToe(players);
+
+  players[0].say({ type: 'changeGame', game: 'uno' });
+  const { room } = players[0];
+  assert.deepEqual([room.code, room.game, room.status], [code, 'uno', 'waiting']);
+  assert.equal(room.gameState, null);
+  assert.equal(room.scores[winner], 1);
+  assert.deepEqual([room.players.length, room.spectators], [3, 0]);
+  assert.equal(watcher.last('joined').role, 'player');
+
+  // The new seat is a real one: it plays, and survives a reconnect.
+  players[0].say({ type: 'startGame' });
+  assert.ok(watcher.game.seating.includes(watcher.id));
+  const back = connect();
+  back.say({ type: 'rejoin', token: watcher.token });
+  assert.equal(back.id, watcher.id);
+});
+
+test('only the host can change game, only between rounds, and only if everyone fits', () => {
+  const duo = seat('ticTacToe', 2).players;
+  duo[0].say({ type: 'changeGame', game: 'uno' });
+  assert.equal(duo[0].last('error').message, 'Finish this game first.');
+  finishTicTacToe(duo);
+  duo[1].say({ type: 'changeGame', game: 'uno' });
+  assert.equal(duo[1].last('error').message, 'Only the host can change the game.');
+  duo[0].raw('{"type":"changeGame","game":"constructor"}');
+  assert.equal(duo[0].last('error').message, 'Unknown game.');
+  assert.equal(duo[0].room.game, 'ticTacToe');
+
+  const crowd = seat('telephone', 5).players;
+  crowd[0].say({ type: 'changeGame', game: 'uno' });
+  assert.equal(crowd[0].last('error').message, 'UNO only seats 4.');
+  assert.equal(crowd[0].room.players.length, 5);
+});
+
+test('changing game keeps CPUs that fit, and drops the rest', () => {
+  const [host] = seat('uno', 1).players;
+  for (let i = 0; i < 3; i++) host.say({ type: 'addBot' });
+  host.say({ type: 'changeGame', game: 'checkers' });
+  assert.equal(host.room.players.length, 2);
+  assert.equal(host.room.status, 'waiting');
+  host.say({ type: 'startGame' });
+  assert.equal(host.room.status, 'playing');
+
+  const [other] = seat('uno', 1).players;
+  other.say({ type: 'addBot' });
+  other.say({ type: 'changeGame', game: 'telephone' }); // has no CPU
+  assert.equal(other.room.players.length, 1);
+  assert.equal(Object.keys(other.room.scores).length, 1);
+});

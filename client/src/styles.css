@@ -328,6 +328,33 @@ body {
   color: var(--text);
   background: var(--bg-2);
 }
+/* Change game: a full-height sheet whose grid scrolls under a fixed heading. */
+.picker-dialog {
+  width: min(94vw, 760px);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0 16px 16px;
+  overflow-y: auto;
+  color: var(--text);
+  background: var(--bg-2);
+}
+.picker-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0 8px;
+  background: var(--bg-2);
+}
+.picker-head .home-title {
+  margin: 0;
+}
+.cabinet.current {
+  border-color: var(--neon-yellow);
+}
+.picker-dialog::backdrop,
 .name-dialog::backdrop {
   background: rgba(5, 0, 15, 0.75);
 }
@@ -787,6 +814,7 @@ body {
   font-weight: 600;
 }
 .big-icon {
+  animation: pop 0.25s ease-out;
   font-size: 56px;
   color: var(--neon-cyan);
   filter: drop-shadow(0 0 14px rgba(25, 230, 255, 0.5));

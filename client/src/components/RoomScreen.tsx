@@ -22,6 +22,8 @@ import { CheckersBoard } from './CheckersBoard.tsx';
 import { LudoBoard } from './LudoBoard.tsx';
 import { LiftoffBoard } from './LiftoffBoard.tsx';
 import { GameIcon } from './GameIcon.tsx';
+import { GamePicker } from './GamePicker.tsx';
+import { Modal } from './Modal.tsx';
 import { PlayerStrip, RoomBar, ShareCode } from './RoomBar.tsx';
 
 /** Games without an individual winner: no win counter, and their boards announce the result. */
@@ -36,7 +38,11 @@ const OWN_ROSTER = new Set<GameId>([
 export function RoomScreen() {
   const { state, arcade } = useArcade();
   const room = state.room;
-  const prev = useRef({ status: '', progress: 0, hits: 0, hadWinner: false });
+  const [picking, setPicking] = useState(false);
+  const prev = useRef({ game: '', status: '', progress: 0, hits: 0, hadWinner: false });
+
+  // A round starting (or the game changing) under an open picker closes it for good.
+  useEffect(() => setPicking(false), [room?.game, room?.status]);
 
   // React to game-state transitions with sound effects.
   useEffect(() => {
@@ -74,7 +80,8 @@ export function RoomScreen() {
       progress = g.moves;
     }
 
-    if (room.status === 'playing' && prev.current.status !== 'playing') sfx.join();
+    const changedGame = prev.current.game !== '' && prev.current.game !== room.game;
+    if (changedGame || (room.status === 'playing' && prev.current.status !== 'playing')) sfx.join();
 
     if (progress > prev.current.progress && !winner) {
       if (g?.kind === 'battleship') {
@@ -97,7 +104,7 @@ export function RoomScreen() {
       else sfx.lose();
     }
 
-    prev.current = { status: room.status, progress, hits, hadWinner: !!winner };
+    prev.current = { game: room.game, status: room.status, progress, hits, hadWinner: !!winner };
   }, [room, state.youId, state.role]);
 
   if (!room) {
@@ -158,6 +165,7 @@ export function RoomScreen() {
   if (sittingOut) banner = "You're in next game!";
   if (state.status === 'connecting') banner = 'Reconnecting…';
 
+  const canChange = !isSpectator && state.youId === room.hostId && room.status !== 'playing';
   const youReady = room.rematchReady.includes(state.youId);
 
   let sunkNote = '';
@@ -381,18 +389,24 @@ export function RoomScreen() {
         />
       ) : (
         <div className="board-placeholder">
-          <span className="big-icon">
+          <span className="big-icon" key={room.game}>
             <GameIcon id={room.game} />
           </span>
           <p className="lobby-tagline">{info.tagline}</p>
           <ShareCode code={room.code} big />
           <WaitingLobby
+            key={`options-${room.game}`}
             room={room}
             youId={state.youId}
             onStart={(options) => arcade.startGame(options)}
             onAddBot={() => arcade.addBot()}
             onRemoveBot={() => arcade.removeBot()}
           />
+          {canChange && (
+            <button className="link-btn" onClick={() => setPicking(true)}>
+              Change game
+            </button>
+          )}
         </div>
       )}
 
@@ -401,7 +415,31 @@ export function RoomScreen() {
           <button className="btn primary big" disabled={youReady} onClick={() => arcade.rematch()}>
             {youReady ? 'Ready! Waiting…' : 'Play again ↻'}
           </button>
+          {canChange && (
+            <button className="btn ghost" onClick={() => setPicking(true)}>
+              Change game
+            </button>
+          )}
         </div>
+      )}
+
+      {picking && canChange && (
+        <Modal className="picker-dialog" label="Change game" onClose={() => setPicking(false)}>
+          <div className="picker-head">
+            <h2 className="home-title">Change game</h2>
+            <button className="link-btn" onClick={() => setPicking(false)}>
+              Cancel
+            </button>
+          </div>
+          <GamePicker
+            current={room.game}
+            people={room.players.filter((p) => !p.isBot).length}
+            onPick={(game) => {
+              setPicking(false);
+              arcade.changeGame(game);
+            }}
+          />
+        </Modal>
       )}
     </div>
   );
