@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { PublicPlayer, RpsPick, RpsState } from '../../../shared/protocol.ts';
 import { sfx } from '../sounds.ts';
 
@@ -8,6 +8,8 @@ const PICKS: Array<{ pick: RpsPick; emoji: string; label: string }> = [
   { pick: 'scissors', emoji: '✌️', label: 'Scissors' },
 ];
 const EMOJI: Record<RpsPick, string> = { rock: '✊', paper: '✋', scissors: '✌️' };
+/** Length of the countdown before a round's throws are shown. */
+export const CHANT_MS = 1500;
 const CHANT = ['Rock…', 'Paper…', 'Scissors…', 'Shoot!'];
 
 export function RpsBoard({
@@ -34,7 +36,8 @@ export function RpsBoard({
   // ----- "Rock, Paper, Scissors, Shoot!" countdown when a round resolves -----
   const [chant, setChant] = useState<number | null>(null);
   const prevRound = useRef(game.round);
-  useEffect(() => {
+  // Layout effect: start before paint, or the result flashes up for a frame first.
+  useLayoutEffect(() => {
     if (game.round === prevRound.current) return;
     prevRound.current = game.round;
     setChant(null); // a rematch can cut the last countdown short
@@ -44,7 +47,7 @@ export function RpsBoard({
       window.setTimeout(() => { setChant(1); sfx.click(); }, 320),
       window.setTimeout(() => { setChant(2); sfx.click(); }, 640),
       window.setTimeout(() => { setChant(3); sfx.place(); }, 960),
-      window.setTimeout(() => setChant(null), 1500),
+      window.setTimeout(() => setChant(null), CHANT_MS),
     ];
     sfx.click();
     return () => timers.forEach(clearTimeout);
@@ -63,17 +66,20 @@ export function RpsBoard({
   }
 
   const counting = chant !== null;
+  // Don't let the score give the round away during the countdown.
+  const scoreOf = (id: string | null) =>
+    id ? (game.scores[id] ?? 0) - (counting && result?.winner === id ? 1 : 0) : 0;
   const canThrow = canPlay && !youLocked && !game.winner && !counting;
 
   return (
     <div className="rps-board">
       <div className="rps-scores">
-        <span className={`rps-score ${game.winner === seatId ? 'win' : ''}`}>
-          {canPlay ? 'You' : nameOf(seatId)} {game.scores[seatId] ?? 0}
+        <span className={`rps-score ${game.winner === seatId && !counting ? 'win' : ''}`}>
+          {canPlay ? 'You' : nameOf(seatId)} {scoreOf(seatId)}
         </span>
         <span className="rps-vs">first to {game.target}</span>
         <span className="rps-score">
-          {nameOf(opponentId)} {opponentId ? game.scores[opponentId] ?? 0 : 0}
+          {nameOf(opponentId)} {scoreOf(opponentId)}
         </span>
       </div>
 

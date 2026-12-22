@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { OldMaidState, PlayingCard, PublicPlayer } from '../../../shared/protocol.ts';
 import { sfx } from '../sounds.ts';
 import { CardFace } from './Card.tsx';
 
-const REVEAL_MS = 1500;
+export const REVEAL_MS = 1500;
 
 /** A row of face-up matched pairs (two cards each). */
 function Pairs({ cards }: { cards: PlayingCard[] }) {
@@ -47,7 +47,8 @@ export function OldMaidBoard({
   // ----- draw reveal animation -----
   const [reveal, setReveal] = useState<{ card: PlayingCard; paired: boolean } | null>(null);
   const prevMoves = useRef(game.moves);
-  useEffect(() => {
+  // Layout effect: start before paint, or the result flashes up for a frame first.
+  useLayoutEffect(() => {
     if (game.moves === prevMoves.current) return;
     prevMoves.current = game.moves;
     setReveal(null); // a rematch can cut the last reveal short

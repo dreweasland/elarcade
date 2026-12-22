@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FishbowlRound, FishbowlState, PublicPlayer } from '../../../shared/protocol.ts';
 import { AvatarIcon } from './AvatarIcon.tsx';
 
-const TEAM_LABELS: [string, string] = ['Team Coral', 'Team Aqua'];
+export const TEAM_LABELS: [string, string] = ['Team Coral', 'Team Aqua'];
 const TEAM_CLASS: [string, string] = ['coral', 'aqua'];
 
 const ROUND_INFO: Record<FishbowlRound, { name: string; how: string }> = {

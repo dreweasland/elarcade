@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   CardRank,
   CARD_RANKS,
@@ -11,7 +11,7 @@ import {
 import { sfx } from '../sounds.ts';
 import { CardFace } from './Card.tsx';
 
-const REVEAL_MS = 1700;
+export const REVEAL_MS = 1700;
 type Ask = NonNullable<GoFishState['lastAsk']>;
 
 /** A completed book — all four suits of one rank, shown as a small set. */
@@ -69,7 +69,8 @@ export function GoFishBoard({
   // ----- ask / outcome reveal -----
   const [reveal, setReveal] = useState<Ask | null>(null);
   const prevMoves = useRef(game.moves);
-  useEffect(() => {
+  // Layout effect: start before paint, or the result flashes up for a frame first.
+  useLayoutEffect(() => {
     if (game.moves === prevMoves.current) return;
     prevMoves.current = game.moves;
     setReveal(null); // a rematch can cut the last reveal short

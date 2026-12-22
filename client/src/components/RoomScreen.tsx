@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BOT_GAMES, GAMES, GameId, GameOptions } from '../../../shared/protocol.ts';
 import { useArcade } from '../useArcade.ts';
+import { useResult } from '../result.ts';
 import { sfx } from '../sounds.ts';
 import { TicTacToeBoard } from './TicTacToeBoard.tsx';
 import { ConnectFourBoard } from './ConnectFourBoard.tsx';
@@ -11,10 +12,11 @@ import { PigBoard } from './PigBoard.tsx';
 import { DotsBoard } from './DotsBoard.tsx';
 import { DrawGuessBoard } from './DrawGuessBoard.tsx';
 import { ZombieBoard } from './ZombieBoard.tsx';
+import { Celebration } from './Celebration.tsx';
 import { ChutesBoard } from './ChutesBoard.tsx';
 import { CantStopBoard } from './CantStopBoard.tsx';
 import { TelephoneBoard } from './TelephoneBoard.tsx';
-import { FishbowlBoard } from './FishbowlBoard.tsx';
+import { FishbowlBoard, TEAM_LABELS } from './FishbowlBoard.tsx';
 import { GoFishBoard } from './GoFishBoard.tsx';
 import { OldMaidBoard } from './OldMaidBoard.tsx';
 import { RpsBoard } from './RpsBoard.tsx';
@@ -29,6 +31,12 @@ import { PlayerStrip, RoomBar, ShareCode } from './RoomBar.tsx';
 /** Games without an individual winner: no win counter, and their boards announce the result. */
 const OWN_WRAP_UP = new Set<GameId>(['telephone', 'fishbowl', 'liftoff']);
 
+/** Boards that show whose turn it is (or the round and timer) themselves, so no banner. */
+const OWN_STATUS = new Set<GameId>([
+  'drawguess', 'telephone', 'fishbowl', 'liftoff', 'rps', 'gofish', 'checkers', 'ludo', 'pig',
+  'zombie', 'cantstop',
+]);
+
 /** Boards that already list the players and scores, so the strip would repeat them. */
 const OWN_ROSTER = new Set<GameId>([
   'uno', 'memory', 'pig', 'dots', 'drawguess', 'zombie', 'cantstop', 'telephone',
@@ -39,7 +47,8 @@ export function RoomScreen() {
   const { state, arcade } = useArcade();
   const room = state.room;
   const [picking, setPicking] = useState(false);
-  const prev = useRef({ game: '', status: '', progress: 0, hits: 0, hadWinner: false });
+  const prev = useRef({ game: '', status: '', progress: 0, hits: 0 });
+  const { revealed, celebrating } = useResult(room);
 
   // A round starting (or the game changing) under an open picker closes it for good.
   useEffect(() => setPicking(false), [room?.game, room?.status]);
@@ -48,7 +57,6 @@ export function RoomScreen() {
   useEffect(() => {
     if (!room) return;
     const g = room.gameState;
-    const winner = g?.winner ?? null;
 
     // A monotonically increasing count of moves, per game, drives the move sound.
     let progress = 0;
@@ -83,7 +91,7 @@ export function RoomScreen() {
     const changedGame = prev.current.game !== '' && prev.current.game !== room.game;
     if (changedGame || (room.status === 'playing' && prev.current.status !== 'playing')) sfx.join();
 
-    if (progress > prev.current.progress && !winner) {
+    if (progress > prev.current.progress) {
       if (g?.kind === 'battleship') {
         if (g.lastSunk) sfx.sunk();
         else if (hits > prev.current.hits) sfx.hit();
@@ -96,16 +104,21 @@ export function RoomScreen() {
       }
     }
 
-    // Liftoff holds its result back for a beat, so its board plays its own sounds.
-    if (winner && !prev.current.hadWinner && g?.kind !== 'liftoff') {
-      if (winner === 'draw') sfx.draw();
-      else if (winner === state.youId) sfx.win();
-      else if (state.role === 'spectator') sfx.join();
-      else sfx.lose();
-    }
+    prev.current = { game: room.game, status: room.status, progress, hits };
+  }, [room]);
 
-    prev.current = { game: room.game, status: room.status, progress, hits, hadWinner: !!winner };
-  }, [room, state.youId, state.role]);
+  // The result's own sound waits for the winning move to finish playing out.
+  useEffect(() => {
+    const g = room?.gameState;
+    // Liftoff announces its result from inside its board, in step with the rocket.
+    if (!celebrating || !g || g.kind === 'liftoff') return;
+    if (g.kind === 'fishbowl' && g.scores[0] !== g.scores[1]) sfx.win();
+    else if (g.winner === 'draw') sfx.draw();
+    else if (g.winner === state.youId) sfx.win();
+    else if (state.role === 'spectator') sfx.join();
+    else sfx.lose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [celebrating]);
 
   if (!room) {
     return <div className="room-screen connecting-msg">Connecting…</div>;
@@ -124,21 +137,7 @@ export function RoomScreen() {
       : g.ready.includes(state.youId)
         ? 'Waiting for opponent…'
         : 'Place your ships!';
-  } else if (
-    room.status === 'playing' &&
-    g &&
-    (g.kind === 'drawguess' ||
-      g.kind === 'telephone' ||
-      g.kind === 'fishbowl' ||
-      g.kind === 'liftoff' ||
-      g.kind === 'rps' ||
-      g.kind === 'gofish' ||
-      g.kind === 'checkers' ||
-      g.kind === 'ludo' ||
-      g.kind === 'pig' ||
-      g.kind === 'zombie' ||
-      g.kind === 'cantstop')
-  ) {
+  } else if (room.status === 'playing' && g && OWN_STATUS.has(g.kind)) {
     banner = ''; // its own board shows round / timer / status
   } else if (room.status === 'playing' && g) {
     const turnId = 'turn' in g ? g.turn : null;
@@ -149,10 +148,28 @@ export function RoomScreen() {
       banner = t ? `${t.name}'s turn` : 'Waiting…';
     }
   } else if (room.status === 'finished' && g) {
-    if (OWN_WRAP_UP.has(g.kind)) banner = ''; // board shows its own wrap-up
+    if (!revealed) banner = OWN_STATUS.has(g.kind) ? '' : '\u00a0'; // hold the space
+    else if (OWN_WRAP_UP.has(g.kind)) banner = ''; // board shows its own wrap-up
     else if (g.winner === 'draw') banner = "It's a draw!";
     else if (g.winner === state.youId) banner = 'You win!';
     else banner = `${room.players.find((p) => p.id === g.winner)?.name ?? 'Player'} wins!`;
+  }
+
+  // Who gets the big moment: the winner, the winning team, or (Liftoff) just confetti.
+  let winners: typeof room.players = [];
+  let party = false;
+  let winTitle = banner;
+  if (celebrating && g) {
+    if (g.kind === 'liftoff') {
+      party = g.outcome === 'launched';
+    } else if (g.kind === 'fishbowl' && g.scores[0] !== g.scores[1]) {
+      const team = g.scores[0] > g.scores[1] ? 0 : 1;
+      winners = room.players.filter((p) => g.teams[p.id] === team);
+      winTitle = `${TEAM_LABELS[team]} wins!`;
+    } else {
+      winners = room.players.filter((p) => p.id === g.winner);
+    }
+    party ||= winners.some((p) => !p.isBot); // no confetti for a CPU
   }
 
   // Joined a game already in progress: say so, rather than a board that ignores you.
@@ -165,7 +182,8 @@ export function RoomScreen() {
   if (sittingOut) banner = "You're in next game!";
   if (state.status === 'connecting') banner = 'Reconnecting…';
 
-  const canChange = !isSpectator && state.youId === room.hostId && room.status !== 'playing';
+  const canChange =
+    !isSpectator && state.youId === room.hostId && (room.status === 'waiting' || revealed);
   const youReady = room.rematchReady.includes(state.youId);
 
   let sunkNote = '';
@@ -191,7 +209,12 @@ export function RoomScreen() {
         : `No match — ${cur ? `${cur.name}'s turn` : 'next player'}`;
   }
 
-  const showStrip = !(g && OWN_WRAP_UP.has(g.kind)) && !(room.status === 'playing' && OWN_ROSTER.has(room.game));
+  const settling = room.status === 'finished' && !revealed;
+  const showStrip =
+    !(g && OWN_WRAP_UP.has(g.kind)) &&
+    !((room.status === 'playing' || settling) && OWN_ROSTER.has(room.game));
+  const scores = { ...room.scores };
+  if (settling && g?.winner && g.winner in scores) scores[g.winner] -= 1; // don't spoil it
   const offline = room.players.filter((p) => !p.connected).map((p) => p.name);
 
   return (
@@ -206,7 +229,12 @@ export function RoomScreen() {
       {(showStrip || isSpectator || room.spectators > 0) && (
         <div className="room-meta">
           {showStrip && (
-            <PlayerStrip room={room} youId={state.youId} turnId={g && 'turn' in g ? g.turn : null} />
+            <PlayerStrip
+              room={room}
+              youId={state.youId}
+              turnId={room.status === 'playing' && g && 'turn' in g ? g.turn : null}
+              scores={scores}
+            />
           )}
           {isSpectator ? (
             <span className="spectator-tag">Spectating</span>
@@ -410,7 +438,11 @@ export function RoomScreen() {
         </div>
       )}
 
-      {room.status === 'finished' && !isSpectator && (
+      {(winners.length > 0 || party) && (
+        <Celebration avatars={winners.map((p) => p.avatar)} title={winTitle} confetti={party} />
+      )}
+
+      {revealed && !isSpectator && (
         <div className="room-actions">
           <button className="btn primary big" disabled={youReady} onClick={() => arcade.rematch()}>
             {youReady ? 'Ready! Waiting…' : 'Play again ↻'}

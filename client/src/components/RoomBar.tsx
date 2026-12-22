@@ -92,12 +92,15 @@ export function PlayerStrip({
   room,
   youId,
   turnId,
+  scores,
 }: {
   room: RoomState;
   youId: string;
   turnId: string | null;
+  /** Session wins to show (the room's, minus a result still being revealed). */
+  scores: Record<string, number>;
 }) {
-  const anyWins = Object.values(room.scores).some((n) => n > 0);
+  const anyWins = Object.values(scores).some((n) => n > 0);
   return (
     <div className="player-strip">
       {room.players.map((p) => (
@@ -111,7 +114,7 @@ export function PlayerStrip({
           <span className="strip-name">{p.id === youId ? 'You' : p.name}</span>
           {anyWins && (
             <b className="strip-wins" title="Wins">
-              {room.scores[p.id] ?? 0}
+              {scores[p.id] ?? 0}
             </b>
           )}
         </span>

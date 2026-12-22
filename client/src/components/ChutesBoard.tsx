@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { CHUTES_BOARD, ChutesState, PublicPlayer } from '../../../shared/protocol.ts';
 import { sfx } from '../sounds.ts';
 import { ROLL_MS, RollingDie } from './RollingDie.tsx';
@@ -27,6 +27,14 @@ function squareCenter(n: number): { x: number; y: number } {
   return { x: (col + 0.5) * 10, y: (displayRow + 0.5) * 10 };
 }
 
+/** How long the last roll takes to play out: die, walk, then any ladder or chute. */
+export function chutesMoveMs(game: ChutesState): number {
+  if (!game.lastMover || game.lastFrom == null || game.lastRoll == null) return 0;
+  const landing = Math.min(100, game.lastFrom + game.lastRoll);
+  const slid = (game.positions[game.lastMover] ?? landing) !== landing;
+  return DIE_MS + (landing - game.lastFrom) * STEP_MS + (slid ? LAND_PAUSE_MS + SLIDE_MS : 300);
+}
+
 export function ChutesBoard({
   game,
   players,
@@ -45,7 +53,8 @@ export function ChutesBoard({
   const timers = useRef<number[]>([]);
 
   // Animate a token square-by-square whenever a new move arrives.
-  useEffect(() => {
+  // Layout effect: start before paint, or the result flashes up for a frame first.
+  useLayoutEffect(() => {
     if (game.moves === prevMoves.current) return; // first render / no new move
     prevMoves.current = game.moves;
     const mover = game.lastMover;
@@ -112,7 +121,6 @@ export function ChutesBoard({
   else if (anim?.via === 'chute') feedback = 'Down a chute!';
   else if (game.lastRoll == null) feedback = 'Roll to move!';
 
-  const winner = players.find((p) => p.id === (game.winner ?? null));
 
   return (
     <div className="ch-table">
@@ -175,7 +183,6 @@ export function ChutesBoard({
         {feedback && <span className="ch-feedback">{feedback}</span>}
       </div>
 
-      {game.winner && winner && <p className="ch-win"><AvatarIcon id={winner.avatar} /> reached 100!</p>}
 
       {canPlay && (
         <div className="room-actions">

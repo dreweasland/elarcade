@@ -54,6 +54,11 @@ non-obvious things that bite when extending the codebase.
 if the new game supports them, and it always returns to the lobby. `GamePicker.tsx` is the shared
 grid for this and the home screen.
 
+**Ending a round.** `useResult` (`client/src/result.ts`) holds the banner, sound, score, buttons
+and `Celebration` until the winning move has finished animating. A new game whose last move
+animates for longer than ~0.7s needs an entry in `lastMoveMs`, and its board must not show the
+winner itself. Boards with their own turn text go in `OWN_STATUS`.
+
 **One screen, one roster.** `RoomBar.tsx` holds the slim in-room header. A game whose board lists
 its own players goes in `OWN_ROSTER` (RoomScreen) so the generic strip doesn't repeat them. Size
 square boards with `100dvh - <chrome>` so the whole game fits; `.room-actions` is sticky, so
@@ -64,7 +69,7 @@ edits in `client/src/components/RoomScreen.tsx`, not one:
 1. The board branch in the JSX (`g.kind === '…' ? <Board…/> :`).
 2. **Banner logic** assumes every game has a turn (`'turn' in g`). A game without a `turn`
    field, or one whose board renders its own header (Draw & Guess, Telephone), shows a
-   stale "Waiting…" unless you add its kind to the banner-suppression branch.
+   stale "Waiting…" unless you add its kind to `OWN_STATUS`.
 3. The **sfx effect** has a `progress = g.moves` switch — add `moves`-based games there or
    move sound effects won't fire.
 

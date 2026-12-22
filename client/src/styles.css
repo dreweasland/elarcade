@@ -2115,10 +2115,6 @@ body {
 .ch-feedback {
   font-size: 15px;
 }
-.ch-win {
-  color: var(--neon-green);
-  font-weight: 700;
-}
 
 /* ----------------------------------------------------------------------- */
 /* Can't Stop                                                               */
@@ -3611,6 +3607,76 @@ body {
 .error-screen-msg {
   font-weight: 800;
   color: var(--text-dim);
+}
+
+/* Win celebration */
+.celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: hidden;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.winner-card {
+  padding: 34px 30px 22px;
+  border-radius: 28px;
+  background: radial-gradient(circle, rgba(20, 6, 45, 0.96) 55%, rgba(20, 6, 45, 0.86));
+  border: 2px solid var(--neon-yellow);
+  box-shadow: 0 0 50px rgba(255, 225, 77, 0.45);
+  animation: winner-card 3.4s ease both;
+}
+.winner-avatars {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.winner-avatars > span {
+  position: relative;
+  font-size: 120px;
+  line-height: 1;
+  animation: winner-bounce 0.7s ease-in-out 0.4s 3 alternate;
+}
+.winner-avatars > .team {
+  font-size: 64px;
+}
+.winner-avatars .avatar-icon {
+  display: block;
+}
+.crown {
+  position: absolute;
+  left: 30%;
+  top: -0.1em;
+  width: 40%;
+  filter: drop-shadow(0 0 6px rgba(255, 225, 77, 0.8));
+}
+.winner-title {
+  margin: 14px 0 0;
+  text-align: center;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--neon-yellow);
+}
+.confetti {
+  position: absolute;
+  top: -24px;
+  border-radius: 2px;
+  animation: confetti-fall 2s cubic-bezier(0.3, 0.2, 0.7, 1) both;
+}
+@keyframes winner-card {
+  0% { transform: scale(0.2); opacity: 0; }
+  9% { transform: scale(1.12); opacity: 1; }
+  14%, 86% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.7); opacity: 0; }
+}
+@keyframes winner-bounce {
+  to { transform: translateY(-10px) rotate(4deg); }
+}
+@keyframes confetti-fall {
+  to { transform: translate(var(--drift), calc(100dvh + 40px)) rotate(var(--spin)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

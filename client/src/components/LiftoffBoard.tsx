@@ -4,7 +4,7 @@ import { sfx } from '../sounds.ts';
 import { AvatarIcon } from './AvatarIcon.tsx';
 
 const KEYS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-const SCAN_MS = 900; // suspense between a guess and its result
+export const SCAN_MS = 900; // suspense between a guess and its result
 
 function Rocket({ fuel, maxFuel, mood }: { fuel: number; maxFuel: number; mood: string }) {
   const tank = 34; // height of the fuel window
