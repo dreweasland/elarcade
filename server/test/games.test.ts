@@ -5,6 +5,7 @@ import { GAME_MODULES } from '../src/games/index.js';
 import { botCheckers } from '../src/games/bots.js';
 import { isPlayable } from '../src/games/uno.js';
 import { addStroke } from '../src/games/drawguess.js';
+import { HARDER, KIDS } from '../src/games/ballparkQuestions.js';
 
 const rnd = (n: number) => Math.floor(Math.random() * n);
 const one = <T>(a: T[]): T => a[rnd(a.length)];
@@ -62,6 +63,12 @@ const MOVES: Partial<Record<GameId, (s: any, id: string) => unknown>> = {
   },
   liftoff: (s, id) =>
     s.turn === id ? { action: 'guess', letter: one([...'abcdefghijklmnopqrstuvwxyz'].filter((l) => !s.guessed.includes(l))) } : null,
+  ballpark: (s, id) => {
+    if (s.phase === 'reveal' || s.submitted.includes(id)) return null;
+    return s.phase === 'guessing'
+      ? { action: 'guess', value: rnd(200) }
+      : { action: 'bet', slots: [rnd(s.slots.length), rnd(s.slots.length)] };
+  },
   fishbowl: (s, id) => {
     if (s.phase === 'writing') return s.submitted.includes(id) ? null : { action: 'submitWords', words: ['a', 'b', 'c'] };
     if (s.clueGiver !== id) return null;
@@ -268,4 +275,57 @@ test('new CPUs beat random play', () => {
     }
     assert.ok(wins > 33, `${game}: only won ${wins}/60`);
   }
+});
+
+test('ballpark: closest without going over wins, and secrets stay secret', () => {
+  const mod = GAME_MODULES.ballpark;
+  const play = (s: any, id: string, move: object) => {
+    const r = mod.applyMove(s, id, move as GameMove);
+    assert.equal(r.error, undefined);
+    return r.state as any;
+  };
+  let s: any = mod.createState(['a', 'b', 'c'], 'a', { questions: 'kids' });
+  s.answer = 50;
+  for (const value of [-1, 1.5, NaN, '7', 1e15]) {
+    assert.ok(mod.applyMove(s, 'a', { action: 'guess', value } as GameMove).error);
+  }
+  s = play(play(s, 'a', { action: 'guess', value: 10 }), 'b', { action: 'guess', value: 49 });
+  const early: any = mod.viewFor!(s, 'c');
+  assert.deepEqual([early.guesses, early.answer, early.deck], [{}, null, undefined]);
+  s = play(s, 'c', { action: 'guess', value: 51 });
+  assert.deepEqual(s.slots.map((x: any) => [x.value, x.pays]), [[null, 6], [10, 3], [49, 2], [51, 3]]);
+
+  assert.ok(mod.applyMove(s, 'a', { action: 'bet', slots: [9] }).error);
+  assert.ok(mod.applyMove(s, 'a', { action: 'bet', slots: [1, 1, 1] }).error);
+  s = play(play(s, 'a', { action: 'bet', slots: [2, 2] }), 'b', { action: 'bet', slots: [2, 3] });
+  const mid: any = mod.viewFor!(s, 'a');
+  assert.deepEqual([mid.bets, mid.answer], [{ a: [2, 2] }, null]);
+  s = play(s, 'c', { action: 'bet', slots: [0] });
+  assert.deepEqual([s.phase, s.winningSlot, s.gains], ['reveal', 2, { a: 4, b: 2 + 3, c: 0 }]);
+  assert.ok(mod.applyMove(s, 'b', { action: 'next' }).error); // host only
+  s = play(s, 'a', { action: 'next' });
+
+  // Last question: everyone too high, and worth double.
+  Object.assign(s, { round: s.rounds - 1, answer: 5 });
+  for (const [id, value] of [['a', 6], ['b', 6], ['c', 9]] as const) s = play(s, id, { action: 'guess', value });
+  s = play(play(s, 'a', { action: 'bet', slots: [0, 1] }), 'b', { action: 'bet', slots: [1, 1] });
+  s = mod.removePlayer!(s, 'c'); // not waited on
+  assert.deepEqual([s.phase, s.gains.a, s.gains.b, s.winner], ['over', 12, 0, 'a']);
+});
+
+test('ballpark: questions are well formed and do not repeat early', () => {
+  const all = [...KIDS, ...HARDER];
+  assert.equal(new Set(all.map(([q]) => q)).size, all.length);
+  for (const [q, a] of all) assert.ok(q.endsWith('?') && Number.isInteger(a) && a > 0, q);
+  const kids = new Set(KIDS.map(([q]) => q));
+  const asked = new Map<string, number>();
+  for (let i = 0; i < 40; i++) {
+    const s: any = GAME_MODULES.ballpark.createState(['a', 'b', 'c'], 'a', { questions: 'kids' });
+    const game: string[] = [s.question, ...s.deck.map(([q]: [string]) => q)];
+    assert.ok(new Set(game).size === 7 && game.every((q) => kids.has(q)));
+    for (const q of game) asked.set(q, (asked.get(q) ?? 0) + 1);
+  }
+  // 280 questions dealt evenly from the deck, not at random.
+  const counts = [...kids].map((q) => asked.get(q) ?? 0);
+  assert.ok(Math.max(...counts) - Math.min(...counts) <= 2, `uneven: ${counts}`);
 });

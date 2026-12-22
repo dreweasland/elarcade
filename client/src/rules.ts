@@ -64,6 +64,16 @@ export const RULES: Record<GameId, { goal: string; steps: string[] }> = {
       'Try not to draw the third side, because the next player can finish the box.',
     ],
   },
+  ballpark: {
+    goal: 'Score the most over 7 questions. You don’t need to know the answers!',
+    steps: [
+      'Every answer is a number. Everyone secretly types a guess.',
+      'Bet 2 free chips on the closest guess that isn’t over the answer. Split them if you like.',
+      'If every guess looks too big, bet on “All too high”.',
+      'Each winning chip scores the points shown. If your own guess wins, you get 3 more.',
+      'The last question is worth double.',
+    ],
+  },
   liftoff: {
     goal: 'Work together to find the secret word before the fuel runs out.',
     steps: [

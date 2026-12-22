@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { GameState, RoomState } from '../../shared/protocol.ts';
+import { ballparkRevealMs, GameState, RoomState } from '../../shared/protocol.ts';
 import { chutesMoveMs } from './components/ChutesBoard.tsx';
 import { REVEAL_MS as GOFISH_MS } from './components/GoFishBoard.tsx';
 import { SCAN_MS } from './components/LiftoffBoard.tsx';
@@ -21,6 +21,8 @@ function lastMoveMs(g: GameState): number {
       return CHANT_MS + 700; // time to read the final throw
     case 'liftoff':
       return SCAN_MS + (g.outcome === 'launched' ? 1500 : 700); // let the rocket get away
+    case 'ballpark':
+      return ballparkRevealMs(g) + 1800; // see who won the last question first
     case 'telephone':
     case 'fishbowl':
       return 0;

@@ -35,7 +35,8 @@ export type GameId =
   | 'rps'
   | 'checkers'
   | 'ludo'
-  | 'liftoff';
+  | 'liftoff'
+  | 'ballpark';
 
 /** Optional config the host can choose in the lobby before starting. */
 export interface GameOptions {
@@ -46,6 +47,8 @@ export interface GameOptions {
   words?: number;
   /** Draw & Guess: how many times each player draws (default 1). */
   rounds?: number;
+  /** Ballpark: which questions to ask (default everyone). */
+  questions?: 'kids' | 'everyone';
 }
 
 /** Genre buckets used to group & filter the lobby. */
@@ -175,6 +178,15 @@ export const GAMES: Record<GameId, GameInfo> = {
     category: 'strategy',
     minPlayers: 2,
     maxPlayers: 4,
+  },
+  ballpark: {
+    id: 'ballpark',
+    name: 'Ballpark',
+    tagline: 'Guess the number, then bet on the best guess!',
+    icon: '⚾',
+    category: 'party',
+    minPlayers: 3,
+    maxPlayers: 8,
   },
   liftoff: {
     id: 'liftoff',
@@ -953,6 +965,69 @@ export interface LiftoffState {
 
 export type LiftoffMove = { action: 'guess'; letter: string };
 
+// ---- Ballpark (guess a number, then bet on the closest guess) ----
+
+/** Free chips everyone bets on every question. */
+export const BALLPARK_CHIPS = 2;
+/** Points for writing the winning guess. */
+export const BALLPARK_BONUS = 3;
+
+/** Somewhere to bet: a guess (shared by everyone who wrote it), or "all too high". */
+export interface BallparkSlot {
+  /** null = every guess is too high. Always slot 0; the rest run low to high. */
+  value: number | null;
+  by: string[];
+  /** Points per chip if this slot wins. */
+  pays: number;
+}
+
+export interface BallparkState {
+  kind: 'ballpark';
+  seating: string[];
+  /** Players who left mid-game: not waited on, and can't win. */
+  absent: string[];
+  phase: 'guessing' | 'betting' | 'reveal' | 'over';
+  round: number;
+  rounds: number;
+  question: string;
+  /** Empty = show numbers plain, without commas (years). */
+  unit: string;
+  /** Hidden until the reveal. */
+  answer: number | null;
+  /** Everyone's number. While guessing you only see your own. */
+  guesses: Record<string, number>;
+  slots: BallparkSlot[];
+  /** Slot index per chip. While betting you only see your own. */
+  bets: Record<string, number[]>;
+  /** Who has locked in for this phase. */
+  submitted: string[];
+  /** Slot that won this question, once revealed. */
+  winningSlot: number | null;
+  /** Points won on this question, once revealed. */
+  gains: Record<string, number>;
+  scores: Record<string, number>;
+  secondsLeft: number;
+  /** Questions still to come. Server-only. */
+  deck?: Array<[question: string, answer: number, unit: string]>;
+  winner: string | 'draw' | null;
+  moves: number;
+}
+
+export type BallparkMove =
+  | { action: 'guess'; value: number }
+  | { action: 'bet'; slots: number[] }
+  /** Host only: skip the rest of the wait after a reveal. */
+  | { action: 'next' };
+
+/** The answer counts up to each guess it passes, then on to where it stops. */
+export const BALLPARK_COUNT = { hold: 900, step: 800, last: 1200 };
+
+/** How long that count takes for this question. The server waits it out too. */
+export function ballparkRevealMs(g: BallparkState): number {
+  const passed = g.slots.filter((s) => s.value !== null && s.value <= (g.answer ?? 0)).length;
+  return BALLPARK_COUNT.hold + passed * BALLPARK_COUNT.step + BALLPARK_COUNT.last;
+}
+
 export type GameState =
   | TicTacToeState
   | ConnectFourState
@@ -972,7 +1047,8 @@ export type GameState =
   | RpsState
   | CheckersState
   | LudoState
-  | LiftoffState;
+  | LiftoffState
+  | BallparkState;
 export type GameMove =
   | TicTacToeMove
   | ConnectFourMove
@@ -992,7 +1068,8 @@ export type GameMove =
   | RpsMove
   | CheckersMove
   | LudoMove
-  | LiftoffMove;
+  | LiftoffMove
+  | BallparkMove;
 
 export interface RoomState {
   code: string;

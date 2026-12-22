@@ -24,6 +24,7 @@ import { RpsBoard } from './RpsBoard.tsx';
 import { CheckersBoard } from './CheckersBoard.tsx';
 import { LudoBoard } from './LudoBoard.tsx';
 import { LiftoffBoard } from './LiftoffBoard.tsx';
+import { BallparkBoard } from './BallparkBoard.tsx';
 import { GameIcon } from './GameIcon.tsx';
 import { GamePicker } from './GamePicker.tsx';
 import { Modal } from './Modal.tsx';
@@ -35,13 +36,13 @@ const OWN_WRAP_UP = new Set<GameId>(['telephone', 'fishbowl', 'liftoff']);
 /** Boards that show whose turn it is (or the round and timer) themselves, so no banner. */
 const OWN_STATUS = new Set<GameId>([
   'drawguess', 'telephone', 'fishbowl', 'liftoff', 'rps', 'gofish', 'checkers', 'ludo', 'pig',
-  'zombie', 'cantstop',
+  'zombie', 'cantstop', 'ballpark',
 ]);
 
 /** Boards that already list the players and scores, so the strip would repeat them. */
 const OWN_ROSTER = new Set<GameId>([
   'uno', 'memory', 'pig', 'dots', 'drawguess', 'zombie', 'cantstop', 'telephone',
-  'fishbowl', 'gofish', 'oldmaid', 'rps', 'ludo', 'liftoff',
+  'fishbowl', 'gofish', 'oldmaid', 'rps', 'ludo', 'liftoff', 'ballpark',
 ]);
 
 export function RoomScreen() {
@@ -92,7 +93,8 @@ export function RoomScreen() {
       g?.kind === 'oldmaid' ||
       g?.kind === 'rps' ||
       g?.kind === 'checkers' ||
-      g?.kind === 'ludo'
+      g?.kind === 'ludo' ||
+      g?.kind === 'ballpark'
     ) {
       progress = g.moves;
     }
@@ -426,6 +428,17 @@ export function RoomScreen() {
           canPlay={!isSpectator && !sittingOut}
           onGuess={(letter) => arcade.move({ action: 'guess', letter })}
         />
+      ) : g && g.kind === 'ballpark' ? (
+        <BallparkBoard
+          game={g}
+          players={room.players}
+          youId={state.youId}
+          canPlay={!isSpectator && !sittingOut}
+          isHost={!isSpectator && state.youId === room.hostId}
+          onGuess={(value) => arcade.move({ action: 'guess', value })}
+          onBet={(slots) => arcade.move({ action: 'bet', slots })}
+          onNext={() => arcade.move({ action: 'next' })}
+        />
       ) : (
         <div className="board-placeholder">
           <span className="big-icon" key={room.game}>
@@ -559,6 +572,7 @@ function WaitingLobby({
   const [dice, setDice] = useState<1 | 2>(1);
   const [words, setWords] = useState(3);
   const [rounds, setRounds] = useState(1);
+  const [questions, setQuestions] = useState<'kids' | 'everyone'>('everyone');
 
   const botCount = room.players.filter((p) => p.isBot).length;
   const roomFull = room.players.length >= info.maxPlayers;
@@ -582,6 +596,7 @@ function WaitingLobby({
     if (room.game === 'pig') return { dice };
     if (room.game === 'fishbowl') return { words };
     if (room.game === 'drawguess') return { rounds };
+    if (room.game === 'ballpark') return { questions };
     if (sizeInfo) return { size };
     return undefined;
   };
@@ -643,6 +658,27 @@ function WaitingLobby({
                   <span>{n * room.players.length} turns total</span>
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+        {room.game === 'ballpark' && (
+          <div className="size-picker">
+            <span className="field-label">Questions</span>
+            <div className="size-options">
+              <button
+                className={`size-btn ${questions === 'kids' ? 'selected' : ''}`}
+                onClick={() => setQuestions('kids')}
+              >
+                <b>Kids</b>
+                <span>Animals, games, movies</span>
+              </button>
+              <button
+                className={`size-btn ${questions === 'everyone' ? 'selected' : ''}`}
+                onClick={() => setQuestions('everyone')}
+              >
+                <b>Everyone</b>
+                <span>Harder ones mixed in</span>
+              </button>
             </div>
           </div>
         )}

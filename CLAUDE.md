@@ -27,7 +27,7 @@ non-obvious things that bite when extending the codebase.
   - **`viewFor(state, viewerId)`** — per-viewer redaction for hidden info (viewerId is
     `null` for spectators). Used by Battleship, UNO, Memory, Draw & Guess, Telephone.
   - **`tick(state)`** — server clock called ~1×/sec while `status==='playing'`; return
-    `changed:true` to broadcast. Used by timed games (Draw & Guess, Telephone, Fishbowl). Add
+    `changed:true` to broadcast. Used by timed games (Draw & Guess, Telephone, Fishbowl, Ballpark). Add
     `clockOnly:true` when only `secondsLeft` moved: clients get a tiny `clock` message rather
     than the whole state (which may hold a big drawing).
   - **`botMove(state, botId)`** — CPU opponent; return the move to make now or `null`.
@@ -38,7 +38,7 @@ non-obvious things that bite when extending the codebase.
     return the new state, or `null` if too few remain (the room ends the round). Implemented
     for **every multiplayer game**. Turn-based games (UNO, Memory, Pig, Dots, Zombie, Chutes,
     Can't Stop, Ludo, Draw & Guess) actually remove the seat via the `removeSeat` helper
-    (`server/src/games/seating.ts`), advancing the turn off the leaver. Telephone & Fishbowl
+    (`server/src/games/seating.ts`), advancing the turn off the leaver. Telephone, Fishbowl & Ballpark
     keep the fixed roster but track an **`absent`** list (the album/team rotation depends on a
     fixed n) — absent players aren't waited on, are skipped as clue-giver/reveal-host, and
     their Telephone pages fill in as blanks. Only 2-player games end the round on a leave.
@@ -103,4 +103,7 @@ The home screen (`HomeScreen.tsx`, grid in `GamePicker.tsx`) is one tile grid, o
 `GAMES` entry needs a **`category`** (one of `CATEGORIES`: strategy/dice/party/cards/race);
 it then auto-slots into the grid and filter chip. The player-count filter/badge is
 **derived** from `minPlayers`/`maxPlayers` (`isDuo`, `playerCountLabel`, `canPlaySolo`) — don't add a
-separate field. Telephone (3–8), Fishbowl (4–8) and Liftoff (1–6, co-op) seat more than 4.
+separate field. Telephone (3–8), Fishbowl (4–8), Ballpark (3–8) and Liftoff (1–6, co-op) seat more than 4.
+
+**Ballpark questions** live in `server/src/games/ballparkQuestions.ts`. Look up every answer before
+adding one (the rules are at the top of the file).

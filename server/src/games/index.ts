@@ -42,6 +42,13 @@ import {
   viewLiftoff,
 } from './liftoff.js';
 import {
+  applyBallparkMove,
+  createBallpark,
+  removeBallparkPlayer,
+  tickBallpark,
+  viewBallpark,
+} from './ballpark.js';
+import {
   botBattleship,
   botCantStop,
   botCheckers,
@@ -224,6 +231,13 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
     applyMove: (state, playerId, move) => applyLudoMove(state as any, playerId, move as any),
     botMove: (state, botId) => botLudo(state as any, botId),
     removePlayer: (state, id) => removeLudoPlayer(state as any, id),
+  },
+  ballpark: {
+    createState: (ids, _first, options) => createBallpark(ids, options),
+    applyMove: (state, playerId, move) => applyBallparkMove(state as any, playerId, move as any),
+    viewFor: (state, viewerId) => viewBallpark(state as any, viewerId),
+    tick: (state) => tickBallpark(state as any),
+    removePlayer: (state, id) => removeBallparkPlayer(state as any, id),
   },
   liftoff: {
     createState: (ids, first, options) => createLiftoff(ids, first, options),
