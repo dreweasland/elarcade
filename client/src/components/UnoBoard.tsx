@@ -101,6 +101,7 @@ export function UnoBoard({
         >
           <span className="uno-card back" />
           <span className="uno-pile-count">{game.drawPileCount}</span>
+          <span className="uno-pile-label">Draw</span>
         </button>
 
         <div className="uno-dir" title="Play direction">
@@ -154,11 +155,6 @@ export function UnoBoard({
                 </button>
               );
             })}
-          </div>
-          <div className="room-actions">
-            <button className="btn ghost" disabled={!myTurn || !!pending} onClick={() => { sfx.place(); onDraw(); setUnoArmed(false); }}>
-              Draw a card
-            </button>
           </div>
         </>
       )}

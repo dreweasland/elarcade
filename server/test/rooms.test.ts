@@ -146,3 +146,11 @@ test('a throwing tick is contained', () => {
   assert.equal(quiet.mock.callCount(), 1);
   quiet.mock.restore();
 });
+
+test('everyone in a room gets a different avatar', () => {
+  const { players } = seat('telephone', 8); // all ask for the same one
+  assert.equal(new Set(players[0].room.players.map((p) => p.avatar)).size, 8);
+  const solo = seat('ticTacToe', 1).players[0];
+  solo.say({ type: 'addBot' });
+  assert.notEqual(solo.room.players[0].avatar, solo.room.players[1].avatar);
+});

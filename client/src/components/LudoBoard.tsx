@@ -205,7 +205,7 @@ export function LudoBoard({
             >
               <span className="lu-chip" />
               <span className="lu-pname"><AvatarIcon id={avatarOf(pid)} /> {nameOf(pid)}</span>
-              <span className="lu-home">{home}/4 home</span>
+              <span className="lu-home">{home}/4</span>
             </div>
           );
         })}

@@ -90,6 +90,11 @@ export const BOT_GAMES: GameId[] = [
   'battleship',
 ];
 
+/** True when one person can play: a CPU can fill in, or it only needs one. */
+export function canPlaySolo(g: GameInfo): boolean {
+  return g.minPlayers === 1 || BOT_GAMES.includes(g.id);
+}
+
 /** Short player-count badge, e.g. "2P" or "2–4P", derived from min/max. */
 export function playerCountLabel(g: GameInfo): string {
   return g.minPlayers === g.maxPlayers

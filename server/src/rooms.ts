@@ -213,6 +213,7 @@ export class RoomManager {
     }
 
     const player = this.newPlayer(ws, code, msg.player);
+    player.avatar = freeAvatar(room, player.avatar);
     room.players.push(player);
     room.scores[player.id] = 0;
     this.sockets.set(ws, { roomCode: code, playerId: player.id, spectator: false });
@@ -451,6 +452,7 @@ export class RoomManager {
       ws: null,
       isBot: true,
     };
+    bot.avatar = freeAvatar(room, bot.avatar);
     room.players.push(bot);
     room.scores[bot.id] = 0;
 
@@ -807,6 +809,16 @@ function randomId(len: number): string {
 function sanitizeName(name: unknown): string {
   const clean = (typeof name === 'string' ? name : '').slice(0, 200).replace(/\s+/g, ' ').trim().slice(0, 16);
   return clean || 'Player';
+}
+
+/**
+ * Marks and tokens are drawn as avatars, so two players sharing one makes the board unreadable.
+ * Keeps the wanted avatar unless someone in the room already has it.
+ */
+function freeAvatar(room: Room, wanted: string): string {
+  const taken = new Set(room.players.map((p) => p.avatar));
+  if (!taken.has(wanted)) return wanted;
+  return AVATARS.find((a) => !taken.has(a)) ?? wanted;
 }
 
 /** Only accept a known avatar id; fall back to the default for anything else. */

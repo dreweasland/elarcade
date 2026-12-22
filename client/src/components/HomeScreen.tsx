@@ -1,26 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AVATARS,
   CATEGORIES,
+  canPlaySolo,
   GAMES,
   GameId,
   GameInfo,
   isDuo,
   playerCountLabel,
 } from '../../../shared/protocol.ts';
-import { useArcade } from '../useArcade.ts';
+import { clearInvite, inviteCode } from '../invite.ts';
 import { sfx } from '../sounds.ts';
-import { GameIcon } from './GameIcon.tsx';
+import { useArcade } from '../useArcade.ts';
 import { AvatarIcon } from './AvatarIcon.tsx';
-
-const NAME_KEY = 'el-arcade-name';
-const AVATAR_KEY = 'el-arcade-avatar';
+import { GameIcon } from './GameIcon.tsx';
+import { AvatarPicker, Identity, NameInput, useIdentity } from './Identity.tsx';
 
 /** Lobby filter chips. Single-select; each is just a predicate over a game. */
 type Filter = { id: string; label: string; test: (g: GameInfo) => boolean };
 
 const FILTERS: Filter[] = [
   { id: 'all', label: 'All', test: () => true },
+  { id: 'solo', label: 'Play solo', test: canPlaySolo },
   { id: 'duo', label: '2-player', test: isDuo },
   { id: 'family', label: 'Family', test: (g) => !isDuo(g) },
   ...CATEGORIES.map((c) => ({
@@ -30,155 +30,193 @@ const FILTERS: Filter[] = [
   })),
 ];
 
+/** Every game, grouped by category order so neighbours are alike. */
+const CATALOG = CATEGORIES.flatMap((c) => Object.values(GAMES).filter((g) => g.category === c.id));
+
+/** What the player was trying to do when we had to stop and ask their name. */
+type Intent = { label: string; run: () => void };
+
 export function HomeScreen() {
   const { state, arcade } = useArcade();
-  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '');
-  const [avatar, setAvatar] = useState<string>(() => {
-    const saved = localStorage.getItem(AVATAR_KEY);
-    return saved && (AVATARS as readonly string[]).includes(saved) ? saved : AVATARS[0];
-  });
-  const [code, setCode] = useState(
-    () => (new URLSearchParams(location.search).get('code') ?? '').toUpperCase().replace(/[^A-Z]/g, ''),
-  );
+  const me = useIdentity();
+  const [invite, setInvite] = useState(inviteCode);
+  const [code, setCode] = useState('');
   const [filterId, setFilterId] = useState('all');
+  const [picking, setPicking] = useState(false);
+  const [intent, setIntent] = useState<Intent | null>(null);
   const connecting = state.status === 'connecting';
 
-  const ready = name.trim().length > 0;
+  const games = useMemo(
+    () => CATALOG.filter((FILTERS.find((f) => f.id === filterId) ?? FILTERS[0]).test),
+    [filterId],
+  );
 
-  const filter = FILTERS.find((f) => f.id === filterId) ?? FILTERS[0];
-  /** Games passing the active filter, grouped into category sections (in order). */
-  const sections = useMemo(() => {
-    const matches = Object.values(GAMES).filter(filter.test);
-    return CATEGORIES.map((c) => ({
-      ...c,
-      games: matches.filter((g) => g.category === c.id),
-    })).filter((s) => s.games.length > 0);
-  }, [filter]);
-
-  function remember() {
-    localStorage.setItem(NAME_KEY, name.trim());
-    localStorage.setItem(AVATAR_KEY, avatar);
+  function join(roomCode: string) {
+    sfx.click();
+    arcade.joinRoom(roomCode, me.commit());
+  }
+  function create(game: GameId) {
+    sfx.click();
+    arcade.createRoom(game, me.commit());
+  }
+  /** Go ahead if we know who they are; otherwise ask first, then carry on. */
+  function withName(next: Intent) {
+    if (me.ready) next.run();
+    else setIntent(next);
   }
 
-  function createGame(game: GameId) {
-    if (!ready) return;
-    remember();
-    sfx.click();
-    arcade.createRoom(game, { name: name.trim(), avatar });
-  }
-
-  function joinGame() {
-    if (!ready || code.trim().length < 4) return;
-    remember();
-    sfx.click();
-    arcade.joinRoom(code, { name: name.trim(), avatar });
+  if (invite) {
+    return (
+      <form
+        className="home invite panel"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (me.ready) join(invite);
+        }}
+      >
+        <h2 className="invite-title">You're invited!</h2>
+        <p className="invite-code">
+          Room <b>{invite}</b>
+        </p>
+        <NameInput me={me} />
+        <AvatarPicker me={me} />
+        <button className="btn primary big" type="submit" disabled={!me.ready || connecting}>
+          {connecting ? 'Joining…' : 'Join the game'}
+        </button>
+        <button
+          className="link-btn"
+          type="button"
+          onClick={() => {
+            clearInvite();
+            setInvite(null);
+          }}
+        >
+          Browse games instead
+        </button>
+      </form>
+    );
   }
 
   return (
     <div className="home">
-      <p className="insert-coin">▸ Insert player ◂</p>
-
-      <section className="panel identity">
-        <div className="identity-row">
-          <div className="avatar-preview" aria-hidden="true">
-            <AvatarIcon id={avatar} />
-          </div>
-          <input
-            className="text-input"
-            value={name}
-            maxLength={16}
-            placeholder="Your name"
-            aria-label="Your name"
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-
-        <div className="avatar-strip" role="radiogroup" aria-label="Pick your avatar">
-          {AVATARS.map((a) => (
+      <div className="home-top">
+        <section className="panel player-bar">
+          <div className="identity-row">
             <button
-              key={a}
-              role="radio"
-              aria-checked={a === avatar}
-              className={`avatar-cell ${a === avatar ? 'selected' : ''}`}
-              onClick={() => {
-                setAvatar(a);
-                sfx.place();
-              }}
-              aria-label={`avatar ${a}`}
+              className="avatar-btn"
+              aria-label="Change avatar"
+              aria-expanded={picking}
+              onClick={() => setPicking((v) => !v)}
             >
-              <AvatarIcon id={a} />
+              <AvatarIcon id={me.avatar} />
             </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="panel">
-        <h2 className="panel-title">Choose a game</h2>
-
-        <div className="game-filters" role="group" aria-label="Filter games">
-          {FILTERS.map((f) => (
-            <button
-              key={f.id}
-              className={`chip ${f.id === filterId ? 'active' : ''}`}
-              aria-pressed={f.id === filterId}
-              onClick={() => {
-                setFilterId(f.id);
-                sfx.place();
-              }}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-
-        {sections.length === 0 && <p className="no-games">No games match that filter.</p>}
-
-        {sections.map((s) => (
-          <div key={s.id} className="game-section">
-            <h3 className="section-head">{s.label}</h3>
-            <div className="cabinets">
-              {s.games.map((g) => (
-                <button
-                  key={g.id}
-                  className="cabinet"
-                  disabled={!ready || connecting}
-                  onClick={() => createGame(g.id)}
-                >
-                  <span className="cabinet-icon">
-                    <GameIcon id={g.id} />
-                  </span>
-                  <span className="cabinet-name">{g.name}</span>
-                  <span className="cabinet-players">{playerCountLabel(g)}</span>
-                  <span className="cabinet-tag">{g.tagline}</span>
-                  <span className="cabinet-cta">{connecting ? 'Starting…' : 'Create room'}</span>
-                </button>
-              ))}
-            </div>
+            <NameInput me={me} />
           </div>
-        ))}
-      </section>
+          {picking && <AvatarPicker me={me} onPick={() => setPicking(false)} />}
+        </section>
 
-      <section className="panel join">
-        <h2 className="panel-title">Join a friend</h2>
-        <div className="join-row">
+        <form
+          className="panel join"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (code.length === 4) withName({ label: 'Join the game', run: () => join(code) });
+          }}
+        >
           <input
             className="text-input code-input"
             value={code}
             maxLength={4}
             placeholder="CODE"
+            aria-label="Room code"
+            autoComplete="off"
+            autoCapitalize="characters"
             onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
-            onKeyDown={(e) => e.key === 'Enter' && joinGame()}
           />
-          <button
-            className="btn primary"
-            disabled={!ready || code.trim().length < 4 || connecting}
-            onClick={joinGame}
-          >
-            Join
+          <button className="btn primary" type="submit" disabled={code.length < 4 || connecting}>
+            Join a friend
           </button>
-        </div>
-        {!ready && <p className="hint">Enter your name first to play.</p>}
-      </section>
+        </form>
+      </div>
+
+      <h2 className="home-title">Choose a game</h2>
+      <div className="game-filters" role="group" aria-label="Filter games">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            className={`chip ${f.id === filterId ? 'active' : ''}`}
+            aria-pressed={f.id === filterId}
+            onClick={() => {
+              setFilterId(f.id);
+              sfx.place();
+            }}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="cabinets">
+        {games.map((g) => (
+          <button
+            key={g.id}
+            className="cabinet"
+            disabled={connecting}
+            onClick={() => withName({ label: `Play ${g.name}`, run: () => create(g.id) })}
+          >
+            <span className="cabinet-icon">
+              <GameIcon id={g.id} />
+            </span>
+            <span className="cabinet-name">{g.name}</span>
+            <span className="cabinet-players">
+              {playerCountLabel(g)}
+              {canPlaySolo(g) && g.minPlayers > 1 && ' or CPU'}
+            </span>
+            <span className="cabinet-tag">{g.tagline}</span>
+          </button>
+        ))}
+      </div>
+
+      {intent && <NameDialog me={me} intent={intent} onClose={() => setIntent(null)} />}
     </div>
+  );
+}
+
+function NameDialog({
+  me,
+  intent,
+  onClose,
+}: {
+  me: Identity;
+  intent: Intent;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  // showModal gives us the focus trap, Escape, and an inert page for free.
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="panel name-dialog"
+      onClose={onClose}
+      onClick={(e) => e.target === ref.current && ref.current.close()}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!me.ready) return;
+          onClose();
+          intent.run();
+        }}
+      >
+        <h2 className="home-title">Who's playing?</h2>
+        <NameInput me={me} autoFocus />
+        <AvatarPicker me={me} />
+        <button className="btn primary big" type="submit" disabled={!me.ready}>
+          {intent.label}
+        </button>
+      </form>
+    </dialog>
   );
 }

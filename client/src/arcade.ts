@@ -80,8 +80,10 @@ export class ArcadeConnection {
   }
 
   /** Attempt to rejoin a room from a saved token (called once on app start). */
-  tryResume(): void {
+  tryResume(invite: string | null): void {
     const token = localStorage.getItem(TOKEN_KEY);
+    // Following an invite to a different room? Don't drag them back to the old one.
+    if (invite && !token?.startsWith(`${invite}.`)) return;
     if (token) this.connect({ type: 'rejoin', token });
   }
 

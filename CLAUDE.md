@@ -49,6 +49,11 @@ non-obvious things that bite when extending the codebase.
 
 ## Gotchas the README glosses over
 
+**One screen, one roster.** `RoomBar.tsx` holds the slim in-room header. A game whose board lists
+its own players goes in `OWN_ROSTER` (RoomScreen) so the generic strip doesn't repeat them. Size
+square boards with `100dvh - <chrome>` so the whole game fits; `.room-actions` is sticky, so
+primary buttons stay reachable regardless.
+
 When you add a game, the README's "branch on `gameState.kind` in RoomScreen" is **three**
 edits in `client/src/components/RoomScreen.tsx`, not one:
 1. The board branch in the JSX (`g.kind === '…' ? <Board…/> :`).
@@ -80,8 +85,8 @@ Other engine facts worth knowing:
 
 ## Lobby / catalog
 
-The home screen (`HomeScreen.tsx`) is **categorized + filterable**, not a flat list. Every
+The home screen (`HomeScreen.tsx`) is one tile grid, ordered by category, with filter chips. Every
 `GAMES` entry needs a **`category`** (one of `CATEGORIES`: strategy/dice/party/cards/race);
-it then auto-slots into the right section and filter chip. The player-count filter/badge is
-**derived** from `minPlayers`/`maxPlayers` (`isDuo`, `playerCountLabel`) — don't add a
+it then auto-slots into the grid and filter chip. The player-count filter/badge is
+**derived** from `minPlayers`/`maxPlayers` (`isDuo`, `playerCountLabel`, `canPlaySolo`) — don't add a
 separate field. Telephone (3–8), Fishbowl (4–8) and Liftoff (1–6, co-op) seat more than 4.

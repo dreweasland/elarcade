@@ -98,6 +98,7 @@ export function BattleshipBoard({
         shots={game.boards[youId]?.shots ?? []}
         hits={game.boards[youId]?.hits ?? []}
         label="Your fleet"
+        mini
         freshCell={freshOn(youId)}
       />
     </div>
@@ -222,6 +223,7 @@ function FleetGrid({
   shots,
   hits,
   label,
+  mini,
   previewCells,
   previewValid,
   freshCell,
@@ -234,6 +236,8 @@ function FleetGrid({
   shots: number[];
   hits: number[];
   label: string;
+  /** Small, for keeping an eye on it while aiming (phones only). */
+  mini?: boolean;
   previewCells?: number[] | null;
   previewValid?: boolean;
   freshCell?: number | null;
@@ -252,7 +256,7 @@ function FleetGrid({
   const interactive = !!onCellClick;
 
   return (
-    <div className="bs-grid-block">
+    <div className={`bs-grid-block ${mini ? 'mini' : ''}`}>
       {label && <span className="bs-grid-label">{label}</span>}
       <div className={`bs-grid ${interactive ? 'interactive' : ''}`} style={gridStyle(size)}>
         {Array.from({ length: size * size }, (_, i) => {

@@ -22,10 +22,16 @@ import { CheckersBoard } from './CheckersBoard.tsx';
 import { LudoBoard } from './LudoBoard.tsx';
 import { LiftoffBoard } from './LiftoffBoard.tsx';
 import { GameIcon } from './GameIcon.tsx';
-import { AvatarIcon } from './AvatarIcon.tsx';
+import { PlayerStrip, RoomBar, ShareCode } from './RoomBar.tsx';
 
 /** Games without an individual winner: no win counter, and their boards announce the result. */
 const OWN_WRAP_UP = new Set<GameId>(['telephone', 'fishbowl', 'liftoff']);
+
+/** Boards that already list the players and scores, so the strip would repeat them. */
+const OWN_ROSTER = new Set<GameId>([
+  'uno', 'memory', 'pig', 'dots', 'drawguess', 'zombie', 'cantstop', 'telephone',
+  'fishbowl', 'gofish', 'oldmaid', 'rps', 'ludo', 'liftoff',
+]);
 
 export function RoomScreen() {
   const { state, arcade } = useArcade();
@@ -104,8 +110,7 @@ export function RoomScreen() {
 
   let banner = '';
   if (room.status === 'waiting') {
-    banner =
-      room.players.length >= info.minPlayers ? 'Ready to start!' : 'Waiting for a friend to join…';
+    banner = ''; // the lobby panel explains what's next
   } else if (room.status === 'playing' && g && g.kind === 'battleship' && g.phase === 'placing') {
     banner = isSpectator
       ? 'Fleets are being placed…'
@@ -120,6 +125,9 @@ export function RoomScreen() {
       g.kind === 'fishbowl' ||
       g.kind === 'liftoff' ||
       g.kind === 'rps' ||
+      g.kind === 'gofish' ||
+      g.kind === 'checkers' ||
+      g.kind === 'ludo' ||
       g.kind === 'pig' ||
       g.kind === 'zombie' ||
       g.kind === 'cantstop')
@@ -175,17 +183,33 @@ export function RoomScreen() {
         : `No match — ${cur ? `${cur.name}'s turn` : 'next player'}`;
   }
 
-  return (
-    <div className="room-screen">
-      <RoomHeader code={room.code} game={info.name} spectators={room.spectators} />
+  const showStrip = !(g && OWN_WRAP_UP.has(g.kind)) && !(room.status === 'playing' && OWN_ROSTER.has(room.game));
+  const offline = room.players.filter((p) => !p.connected).map((p) => p.name);
 
-      {/* Session win-counter scoreboard — meaningless for the non-competitive
-          games (always 0-0), whose own boards already show the roster. */}
-      {!(g && OWN_WRAP_UP.has(g.kind)) && (
-        <Scoreboard room={room} youId={state.youId} />
+  return (
+    <div className={`room-screen ${room.status}`}>
+      <RoomBar
+        title={info.name}
+        code={g ? room.code : undefined}
+        confirmLeave={room.status === 'playing' && !isSpectator}
+        onLeave={() => arcade.leave()}
+      />
+
+      {(showStrip || isSpectator || room.spectators > 0) && (
+        <div className="room-meta">
+          {showStrip && (
+            <PlayerStrip room={room} youId={state.youId} turnId={g && 'turn' in g ? g.turn : null} />
+          )}
+          {isSpectator ? (
+            <span className="spectator-tag">Spectating</span>
+          ) : (
+            room.spectators > 0 && <span className="spectator-count">{room.spectators} watching</span>
+          )}
+        </div>
       )}
 
-      <p className={`banner ${room.status}`}>{banner}</p>
+      {banner && <p className={`banner ${room.status}`}>{banner}</p>}
+      {offline.length > 0 && <p className="action-note">{offline.join(', ')} lost connection…</p>}
       {sunkNote && <p className="sunk-note">{sunkNote}</p>}
       {actionNote && <p className="action-note">{actionNote}</p>}
 
@@ -360,6 +384,8 @@ export function RoomScreen() {
           <span className="big-icon">
             <GameIcon id={room.game} />
           </span>
+          <p className="lobby-tagline">{info.tagline}</p>
+          <ShareCode code={room.code} big />
           <WaitingLobby
             room={room}
             youId={state.youId}
@@ -370,17 +396,13 @@ export function RoomScreen() {
         </div>
       )}
 
-      <div className="room-actions">
-        {room.status === 'finished' && !isSpectator && (
+      {room.status === 'finished' && !isSpectator && (
+        <div className="room-actions">
           <button className="btn primary big" disabled={youReady} onClick={() => arcade.rematch()}>
             {youReady ? 'Ready! Waiting…' : 'Play again ↻'}
           </button>
-        )}
-        {isSpectator && <span className="spectator-tag">Spectating</span>}
-        <button className="btn ghost" onClick={() => arcade.leave()}>
-          Leave
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -531,7 +553,7 @@ function WaitingLobby({
     return (
       <>
         <p>
-          Share the code up top so {info.maxPlayers > 2 ? 'friends' : 'a friend'} can join! (
+          Send the code so {info.maxPlayers > 2 ? 'friends' : 'a friend'} can join! (
           {room.players.length}/{info.maxPlayers})
         </p>
         {canBot && <p className="bot-hint">…or play solo against a CPU:</p>}
@@ -540,81 +562,4 @@ function WaitingLobby({
     );
   }
   return <p>Waiting for the host to start…</p>;
-}
-
-function RoomHeader({
-  code,
-  game,
-  spectators,
-}: {
-  code: string;
-  game: string;
-  spectators: number;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  async function share() {
-    const url = `${location.origin}?code=${code}`;
-    sfx.click();
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'EL Arcade', text: `Join my game! Code: ${code}`, url });
-        return;
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return; // they closed the sheet
-        /* fall through to clipboard */
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
-    }
-  }
-
-  return (
-    <div className="room-header">
-      <span className="room-game">{game}</span>
-      <button className="code-chip" onClick={share} title="Copy / share code">
-        <span className="code-label">CODE</span>
-        <span className="code-value">{code}</span>
-        <span className="code-action">{copied ? 'Copied' : 'Share'}</span>
-      </button>
-      {spectators > 0 && <span className="spectator-count">{spectators} watching</span>}
-    </div>
-  );
-}
-
-function Scoreboard({
-  room,
-  youId,
-}: {
-  room: NonNullable<ReturnType<typeof useArcade>['state']['room']>;
-  youId: string;
-}) {
-  const slots = [...room.players];
-  return (
-    <div className="scoreboard">
-      {slots.map((p) => (
-        <div key={p.id} className={`score-card ${p.id === youId ? 'you' : ''} ${p.connected ? '' : 'offline'}`}>
-          <span className="score-avatar"><AvatarIcon id={p.avatar} /></span>
-          <span className="score-name">
-            {p.name}
-            {p.id === youId ? ' (you)' : ''}
-            {!p.connected ? ' …' : ''}
-          </span>
-          <span className="score-num">{room.scores[p.id] ?? 0}</span>
-        </div>
-      ))}
-      {room.players.length < 2 && (
-        <div className="score-card empty">
-          <span className="score-avatar">＋</span>
-          <span className="score-name">Open seat</span>
-          <span className="score-num">–</span>
-        </div>
-      )}
-    </div>
-  );
 }

@@ -30,6 +30,11 @@ body,
   margin: 0;
 }
 
+button,
+input {
+  font-family: inherit;
+}
+
 body {
   font-family: 'Rubik', system-ui, sans-serif;
   color: var(--text);
@@ -144,14 +149,6 @@ body {
   text-shadow: 0 0 8px rgba(255, 225, 77, 0.5);
 }
 
-.insert-coin {
-  text-align: center;
-  font-family: 'Press Start 2P', monospace;
-  font-size: 11px;
-  color: var(--neon-green);
-  animation: blink 1.4s steps(2, start) infinite;
-  margin: 4px 0 18px;
-}
 @keyframes blink {
   50% {
     opacity: 0.25;
@@ -232,17 +229,19 @@ body {
 /* Avatar picker                                                            */
 /* ----------------------------------------------------------------------- */
 
-/* Compact identity: avatar preview + name on one row, avatars in a strip. */
+.player-bar {
+  padding: 12px;
+}
 .identity-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 10px;
 }
 .identity-row .text-input {
   flex: 1;
+  min-width: 0;
 }
-.avatar-preview {
+.avatar-btn {
   flex: 0 0 auto;
   width: 56px;
   height: 56px;
@@ -250,25 +249,23 @@ body {
   align-items: center;
   justify-content: center;
   font-size: 34px;
+  color: inherit;
   border: 2px solid var(--neon-cyan);
   border-radius: 14px;
   background: rgba(25, 230, 255, 0.12);
-  box-shadow: 0 0 14px rgba(25, 230, 255, 0.35);
+  cursor: pointer;
 }
-.avatar-strip {
-  display: flex;
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
-  overflow-x: auto;
-  padding: 4px 2px 8px;
-  scroll-snap-type: x proximity;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
+}
+.player-bar .avatar-grid {
+  margin-top: 12px;
 }
 .avatar-cell {
-  flex: 0 0 auto;
-  width: 46px;
-  height: 46px;
-  font-size: 26px;
+  height: 56px;
+  font-size: 32px;
   background: rgba(10, 1, 24, 0.5);
   border: 2px solid transparent;
   border-radius: 12px;
@@ -276,7 +273,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  scroll-snap-align: center;
 }
 .avatar-cell.selected {
   border-color: var(--neon-cyan);
@@ -284,16 +280,77 @@ body {
   background: rgba(25, 230, 255, 0.12);
 }
 
+/* Invite link landing + "who's playing?" prompt */
+.invite {
+  max-width: 420px;
+  margin: 24px auto;
+  text-align: center;
+}
+.invite,
+.name-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.invite p,
+.name-dialog h2 {
+  margin: 0;
+}
+.invite-title {
+  margin: 8px 0 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--neon-yellow);
+  text-shadow: 0 0 10px rgba(255, 225, 77, 0.5);
+}
+.invite-code {
+  color: var(--text-dim);
+}
+.invite-code b {
+  font-family: 'Press Start 2P', monospace;
+  color: var(--neon-cyan);
+  letter-spacing: 2px;
+  margin-left: 6px;
+}
+.link-btn {
+  background: none;
+  border: none;
+  padding: 8px;
+  color: var(--text-dim);
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.name-dialog {
+  width: min(92vw, 400px);
+  margin: auto;
+  color: var(--text);
+  background: var(--bg-2);
+}
+.name-dialog::backdrop {
+  background: rgba(5, 0, 15, 0.75);
+}
+
 /* ----------------------------------------------------------------------- */
-/* Game cabinets                                                            */
+/* Game picker                                                              */
 /* ----------------------------------------------------------------------- */
+
+.home-title {
+  font-size: 18px;
+  font-weight: 800;
+  margin: 4px 0 10px;
+}
 
 /* Filter chips */
 .game-filters {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 16px;
+  /* One swipeable row that bleeds to the screen edge. */
+  margin: 0 -16px 12px;
+  padding: 2px 16px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .chip {
   display: inline-flex;
@@ -302,9 +359,10 @@ body {
   background: rgba(10, 1, 24, 0.5);
   border: 2px solid var(--panel-border);
   border-radius: 999px;
-  padding: 7px 13px;
+  flex: 0 0 auto;
+  padding: 9px 14px;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -318,81 +376,44 @@ body {
   box-shadow: 0 0 12px rgba(25, 230, 255, 0.5);
 }
 
-/* Category sections */
-.game-section + .game-section {
-  margin-top: 22px;
-}
-.section-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  font-family: 'Press Start 2P', monospace;
-  font-size: 11px;
-  color: var(--neon-pink);
-  text-transform: uppercase;
-}
-.section-head::after {
-  content: '';
-  flex: 1;
-  height: 2px;
-  background: linear-gradient(90deg, var(--panel-border), transparent);
-}
-.no-games {
-  color: var(--text-dim);
-  font-size: 13px;
-  text-align: center;
-  padding: 12px;
-}
-
-/* Player-count badge on each cabinet */
-.cabinet-players {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--text-dim);
-  background: rgba(10, 1, 24, 0.55);
-  border: 1px solid var(--panel-border);
-  border-radius: 999px;
-  padding: 2px 8px;
-}
-
 .cabinets {
   display: grid;
-  gap: 14px;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 .cabinet {
   display: grid;
-  grid-template-areas:
-    'icon name'
-    'icon tag'
-    'icon cta';
   grid-template-columns: auto 1fr;
-  column-gap: 16px;
-  align-items: center;
+  grid-template-areas: 'icon name' 'icon players';
+  grid-template-rows: auto auto;
+  align-content: center;
+  column-gap: 10px;
+  row-gap: 3px;
+  min-height: 74px;
+  padding: 10px;
   text-align: left;
+  color: var(--text);
   background: linear-gradient(160deg, rgba(123, 97, 255, 0.18), rgba(10, 1, 24, 0.4));
   border: 2px solid var(--panel-border);
-  border-radius: 16px;
-  padding: 18px;
+  border-radius: 14px;
   cursor: pointer;
-  color: var(--text);
-  position: relative;
+}
+.cabinet:hover:not(:disabled) {
+  border-color: var(--neon-cyan);
 }
 .cabinet:disabled {
   opacity: 0.5;
-  cursor: not-allowed;
+  cursor: default;
 }
 .cabinet:not(:disabled):active {
   transform: translateY(2px);
 }
 .cabinet-icon {
   grid-area: icon;
-  font-size: 42px;
+  align-self: center;
+  font-size: 34px;
   color: var(--neon-cyan);
-  filter: drop-shadow(0 0 8px rgba(25, 230, 255, 0.45));
+  filter: drop-shadow(0 0 6px rgba(25, 230, 255, 0.45));
 }
 .game-icon {
   display: block;
@@ -403,36 +424,63 @@ body {
 }
 .cabinet-name {
   grid-area: name;
-  font-family: 'Press Start 2P', monospace;
-  font-size: 13px;
-  color: var(--neon-cyan);
-  padding-right: 54px;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.cabinet-players {
+  grid-area: players;
+  font-size: 12px;
+  color: var(--text-dim);
 }
 .cabinet-tag {
-  grid-area: tag;
-  color: var(--text-dim);
-  font-size: 13px;
-  margin-top: 4px;
-}
-.cabinet-cta {
-  grid-area: cta;
-  margin-top: 8px;
-  font-weight: 800;
-  color: var(--neon-pink);
-  font-size: 14px;
+  display: none; /* phones: shown in the lobby instead */
 }
 
-.join-row {
+.join {
   display: flex;
-  gap: 12px;
+  gap: 10px;
+  padding: 12px;
 }
 .code-input {
-  text-transform: uppercase;
-  letter-spacing: 8px;
-  font-family: 'Press Start 2P', monospace;
-  font-size: 18px;
-  text-align: center;
   flex: 1;
+  min-width: 0;
+  text-transform: uppercase;
+  letter-spacing: 6px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 16px;
+  text-align: center;
+  padding-inline: 8px;
+}
+
+@media (min-width: 700px) {
+  .stage:has(.home) {
+    max-width: 980px;
+  }
+  .home-top {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 16px;
+  }
+  .game-filters {
+    flex-wrap: wrap;
+  }
+  .cabinets {
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 14px;
+  }
+  .cabinet {
+    grid-template-areas: 'icon name' 'icon players' 'tag tag';
+    padding: 14px;
+  }
+  .cabinet-tag {
+    display: block;
+    grid-area: tag;
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--text-dim);
+  }
 }
 
 /* ----------------------------------------------------------------------- */
@@ -443,46 +491,64 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 .connecting-msg {
   padding: 40px;
   color: var(--text-dim);
 }
 
-.room-header {
+.room-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  justify-content: center;
+  gap: 8px;
   width: 100%;
 }
+.bar-btn,
+.room-bar .mute-btn {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  width: auto;
+  height: 44px;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.bar-btn.asking {
+  color: #fff;
+  font-weight: 800;
+  background: var(--neon-pink);
+}
 .room-game {
-  font-family: 'Press Start 2P', monospace;
-  font-size: 12px;
-  color: var(--neon-yellow);
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.15;
 }
 .code-chip {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  height: 44px;
   background: rgba(10, 1, 24, 0.6);
-  border: 2px solid var(--neon-cyan);
+  border: 1px solid var(--neon-cyan);
   border-radius: 12px;
-  padding: 8px 12px;
+  padding: 0 10px;
   cursor: pointer;
   color: var(--text);
-  box-shadow: 0 0 14px rgba(25, 230, 255, 0.25);
-}
-.code-label {
-  font-size: 10px;
-  color: var(--text-dim);
 }
 .code-value {
   font-family: 'Press Start 2P', monospace;
-  font-size: 18px;
-  letter-spacing: 3px;
+  font-size: 13px;
+  letter-spacing: 1px;
   color: var(--neon-cyan);
 }
 .code-action {
@@ -490,52 +556,62 @@ body {
   color: var(--neon-green);
   font-weight: 700;
 }
+.code-chip.big {
+  flex-direction: column;
+  height: auto;
+  gap: 10px;
+  padding: 16px 26px 12px;
+  border-width: 2px;
+  box-shadow: 0 0 14px rgba(25, 230, 255, 0.25);
+}
+.code-chip.big .code-value {
+  font-size: 28px;
+  letter-spacing: 5px;
+  margin-right: -5px;
+}
+.code-chip.big .code-action {
+  font-size: 15px;
+}
 .spectator-count,
 .spectator-tag {
   font-size: 13px;
   color: var(--text-dim);
 }
 
-/* Scoreboard */
-.scoreboard {
+/* Roster strip */
+.room-meta,
+.player-strip {
   display: flex;
-  gap: 12px;
-  width: 100%;
-  justify-content: center;
   flex-wrap: wrap;
-}
-.score-card {
-  display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  gap: 8px;
+}
+.strip-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 14px;
+  font-weight: 600;
   background: var(--panel);
   border: 2px solid var(--panel-border);
-  border-radius: 14px;
-  padding: 10px 16px;
-  min-width: 92px;
+  border-radius: 999px;
 }
-.score-card.you {
-  border-color: var(--neon-pink);
-  box-shadow: 0 0 14px rgba(255, 61, 181, 0.3);
+.strip-chip .avatar-icon {
+  font-size: 20px;
 }
-.score-card.offline {
+.strip-chip.you .strip-name {
+  color: var(--neon-pink);
+}
+.strip-chip.turn {
+  border-color: var(--neon-green);
+  box-shadow: 0 0 12px rgba(77, 255, 166, 0.4);
+}
+.strip-chip.offline {
   opacity: 0.5;
 }
-.score-card.empty {
-  opacity: 0.45;
-  border-style: dashed;
-}
-.score-avatar {
-  font-size: 30px;
-}
-.score-name {
-  font-size: 12px;
-  color: var(--text-dim);
-}
-.score-num {
-  font-family: 'Press Start 2P', monospace;
-  font-size: 18px;
+.strip-wins {
   color: var(--neon-yellow);
 }
 
@@ -543,7 +619,7 @@ body {
   font-family: 'Press Start 2P', monospace;
   font-size: clamp(12px, 3.6vw, 16px);
   text-align: center;
-  min-height: 22px;
+  margin: 4px 0;
   color: var(--text);
   text-shadow: 0 0 10px rgba(176, 97, 255, 0.6);
 }
@@ -693,20 +769,25 @@ body {
 
 .board-placeholder {
   width: min(92vw, 380px);
-  aspect-ratio: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 16px;
+  gap: 14px;
   text-align: center;
   color: var(--text-dim);
   border: 2px dashed var(--panel-border);
   border-radius: 18px;
   padding: 24px;
 }
+.board-placeholder p {
+  margin: 0;
+}
+.lobby-tagline {
+  color: var(--text);
+  font-weight: 600;
+}
 .big-icon {
-  font-size: 72px;
+  font-size: 56px;
   color: var(--neon-cyan);
   filter: drop-shadow(0 0 14px rgba(25, 230, 255, 0.5));
 }
@@ -717,6 +798,18 @@ body {
   align-items: center;
   flex-wrap: wrap;
   justify-content: center;
+  /* Keep the main buttons reachable when a board is taller than the screen. */
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+}
+.room-actions .btn.ghost {
+  background: var(--bg-2);
+}
+/* Once it's over the board's own buttons are dead; only "Play again" matters. */
+.room-screen.finished > :not(.room-actions) .room-actions {
+  display: none;
 }
 
 /* ----------------------------------------------------------------------- */
@@ -849,7 +942,20 @@ body {
   font-weight: 700;
   color: var(--neon-yellow);
   text-align: center;
-  margin: -8px 0 0;
+  margin: 0;
+}
+
+/* Your own fleet shrinks to a mini-map so both boards fit on a phone. */
+.bs-two .bs-grid {
+  width: min(92vw, 360px, max(250px, 100dvh - 375px));
+}
+.bs-grid-block.mini .bs-grid {
+  width: 150px;
+  gap: 1px;
+  padding: 3px;
+}
+.bs-grid-block.mini .bs-cell {
+  font-size: 9px;
 }
 
 /* Roomier two-up layout on big screens. */
@@ -859,8 +965,17 @@ body {
     align-items: flex-start;
     gap: 24px;
   }
-  .bs-two .bs-grid {
-    width: min(40vw, 360px);
+  .stage:has(.bs-two) {
+    max-width: 900px;
+  }
+  .bs-two .bs-grid,
+  .bs-grid-block.mini .bs-grid {
+    width: min(42vw, 400px, max(250px, 100dvh - 200px));
+    gap: 3px;
+    padding: 6px;
+  }
+  .bs-grid-block.mini .bs-cell {
+    font-size: 15px;
   }
 }
 
@@ -1027,7 +1142,7 @@ body {
 }
 .uno-pile-count {
   position: absolute;
-  bottom: -6px;
+  bottom: 14px;
   right: -8px;
   background: var(--panel);
   border: 1px solid var(--panel-border);
@@ -1035,6 +1150,16 @@ body {
   font-size: 10px;
   padding: 1px 5px;
   color: var(--text);
+}
+.uno-pile-label {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-dim);
+}
+.uno-draw-pile.active .uno-pile-label {
+  color: var(--neon-green);
 }
 .uno-dir {
   font-size: 28px;
@@ -1091,7 +1216,7 @@ body {
   gap: 6px 5px;
   justify-content: center;
   max-width: 100%;
-  padding: 12px 4px;
+  padding: 4px;
 }
 .uno-card-btn {
   background: none;
@@ -1148,7 +1273,7 @@ body {
   font-size: 12px;
   color: var(--text-dim);
   text-align: center;
-  margin: -8px 0 0;
+  margin: 0;
   min-height: 16px;
 }
 
@@ -1202,7 +1327,7 @@ body {
   display: grid;
   gap: 8px;
   width: 100%;
-  max-width: 460px;
+  max-width: min(460px, max(280px, 100dvh - 190px));
 }
 .mem-card {
   position: relative;
@@ -1311,14 +1436,12 @@ body {
 }
 .pig-score {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 1px;
-  padding: 8px 16px;
-  border-radius: 12px;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
   background: var(--panel);
   border: 2px solid var(--panel-border);
-  min-width: 80px;
 }
 .pig-score.turn {
   border-color: var(--neon-green);
@@ -1328,16 +1451,16 @@ body {
   color: var(--neon-pink);
 }
 .pig-score-avatar {
-  font-size: 26px;
+  font-size: 20px;
 }
 .pig-score-name {
   font-size: 12px;
   color: var(--text-dim);
 }
 .pig-score-num {
-  font-family: 'Press Start 2P', monospace;
-  font-size: 18px;
+  font-weight: 800;
   color: var(--neon-yellow);
+  font-size: 14px;
 }
 .pig-target {
   font-size: 12px;
@@ -1567,7 +1690,7 @@ body {
   color: var(--neon-green);
 }
 .dg-stage {
-  width: min(94vw, 420px);
+  width: min(94vw, 480px, max(260px, 100dvh - 345px));
 }
 .dg-canvas {
   width: 100%;
@@ -1743,11 +1866,10 @@ body {
 }
 .zd-score {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 1px;
-  padding: 7px 14px;
-  border-radius: 12px;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
   background: var(--panel);
   border: 2px solid var(--panel-border);
 }
@@ -1759,7 +1881,7 @@ body {
   color: var(--neon-pink);
 }
 .zd-score-avatar {
-  font-size: 24px;
+  font-size: 20px;
 }
 .zd-score-name {
   font-size: 12px;
@@ -1844,7 +1966,7 @@ body {
 }
 .ch-board-wrap {
   position: relative;
-  width: min(96vw, 400px);
+  width: min(96vw, 520px, max(260px, 100dvh - 385px));
 }
 .ch-grid {
   display: grid;
@@ -2732,7 +2854,7 @@ body {
 .ck-board {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
-  width: min(94vw, 440px);
+  width: min(94vw, 560px, max(260px, 100dvh - 170px));
   aspect-ratio: 1;
   border: 3px solid var(--panel-border);
   border-radius: 8px;
@@ -2828,7 +2950,7 @@ body {
 }
 .lu-board {
   position: relative;
-  width: min(94vw, 460px);
+  width: min(94vw, 560px, max(260px, 100dvh - 280px));
   aspect-ratio: 1;
   display: grid;
   grid-template-columns: repeat(15, 1fr);
@@ -3466,5 +3588,27 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
+  }
+}
+
+/* Phones: fold won pairs into little overlapped stacks so your hand stays in view. */
+@media (max-width: 699px) {
+  .om-pair .card + .card {
+    margin-left: -16px;
+  }
+  .om-pairs {
+    gap: 5px;
+  }
+  .om-fan {
+    gap: 3px;
+  }
+  .om-fan .card {
+    width: 34px;
+    height: 50px;
+  }
+  /* Two neat rows of two rather than a tall stack. */
+  .lu-players {
+    display: grid;
+    grid-template-columns: auto auto;
   }
 }
