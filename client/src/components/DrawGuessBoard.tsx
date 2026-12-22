@@ -12,12 +12,15 @@ export function DrawGuessBoard({
   players,
   youId,
   canPlay,
+  syncId,
   onGuess,
 }: {
   game: DrawGuessState;
   players: PublicPlayer[];
   youId: string;
   canPlay: boolean;
+  /** Changes after a reconnect — strokes relayed meanwhile were missed. */
+  syncId: number;
   onGuess: (text: string) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -46,7 +49,7 @@ export function DrawGuessBoard({
     ctx.clearRect(0, 0, SIZE, SIZE);
     for (const s of game.strokes) paintStroke(ctx, s);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game.round, game.drawerId, game.phase === 'drawing']);
+  }, [game.round, game.drawerId, game.phase === 'drawing', syncId]);
 
   // Apply live relayed strokes from the drawer.
   useEffect(() => {

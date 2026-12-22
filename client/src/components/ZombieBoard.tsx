@@ -94,7 +94,7 @@ export function ZombieBoard({
             <ZombieDieRoll
               key={i}
               die={d}
-              rollKey={`${game.rolled!.map((x) => x.color + x.face).join(',')}-${i}`}
+              rollKey={`${game.moves}-${i}`}
             />
           ))
         ) : (

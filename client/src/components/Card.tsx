@@ -19,23 +19,31 @@ export function CardFace({
   const cls = `card ${tiny ? 'tiny' : small ? 'small' : ''} ${faceDown ? 'down' : ''} ${
     selected ? 'sel' : ''
   } ${onClick ? 'clickable' : ''}`;
-  if (faceDown || !card) {
-    return (
-      <button className={cls} onClick={onClick} disabled={!onClick} aria-label="face-down card">
-        <span className="card-back" />
-      </button>
-    );
-  }
-  const red = card.suit === 'hearts' || card.suit === 'diamonds';
-  return (
-    <button
-      className={`${cls} ${red ? 'red' : 'black'}`}
-      onClick={onClick}
-      disabled={!onClick}
-      aria-label={`${card.rank} of ${card.suit}`}
-    >
+  const faceUp = !faceDown && card;
+  const red = card?.suit === 'hearts' || card?.suit === 'diamonds';
+  const className = faceUp ? `${cls} ${red ? 'red' : 'black'}` : cls;
+  const label = faceUp ? `${card.rank} of ${card.suit}` : 'face-down card';
+  const face = faceUp ? (
+    <>
       <span className="card-rank">{card.rank}</span>
       <span className="card-suit">{SUIT_EMOJI[card.suit]}</span>
+    </>
+  ) : (
+    <span className="card-back" />
+  );
+
+  // Display-only cards must not be (disabled) buttons: nested inside a clickable
+  // parent, e.g. a Go Fish stack, a disabled button swallows the click.
+  if (!onClick) {
+    return (
+      <span className={className} role="img" aria-label={label}>
+        {face}
+      </span>
+    );
+  }
+  return (
+    <button className={className} onClick={onClick} aria-label={label}>
+      {face}
     </button>
   );
 }

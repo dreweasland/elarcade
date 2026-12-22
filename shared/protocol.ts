@@ -848,6 +848,8 @@ export interface CheckersState {
   turn: string | null;
   /** Mid multi-jump: the square the chaining piece must keep jumping from. */
   mustContinueFrom: number | null;
+  /** Consecutive moves with no capture and no man advanced (80 = draw). */
+  quietMoves: number;
   /** Squares touched by the last move (for highlighting). */
   lastMove: number[] | null;
   /** Squares whose pieces were captured on the last move (for a poof animation). */
@@ -1000,10 +1002,15 @@ export type BattleshipMove =
 // Server -> Client messages
 // ---------------------------------------------------------------------------
 
+/** Close code: this seat was taken over by a newer connection — don't reconnect. */
+export const WS_CLOSE_REPLACED = 4001;
+
 export type ServerMessage =
   | { type: 'joined'; code: string; youId: string; token: string; role: 'player' | 'spectator' }
   | { type: 'roomState'; room: RoomState }
   | { type: 'left' }
+  // Timed games: only the countdown changed (sent instead of a full roomState).
+  | { type: 'clock'; secondsLeft: number }
   | { type: 'error'; message: string }
   // Draw & Guess: relayed stroke from the drawer (not a full state broadcast).
   | { type: 'drawSegment'; segment: DrawStroke }

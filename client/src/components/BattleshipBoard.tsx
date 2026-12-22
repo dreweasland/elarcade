@@ -29,18 +29,20 @@ export function BattleshipBoard({
   const isSpectator = !canPlay;
 
   // Detect the just-fired cell (newest shot across both boards) to animate it.
-  const [freshCell, setFreshCell] = useState<number | null>(null);
-  const prevShots = useRef<Set<number>>(new Set());
+  // Keyed by board too — both players may fire at the same square.
+  const [fresh, setFresh] = useState<string | null>(null);
+  const freshOn = (id: string) => (fresh?.startsWith(`${id}:`) ? Number(fresh.slice(id.length + 1)) : null);
+  const prevShots = useRef<Set<string>>(new Set());
   const shotCount = Object.values(game.boards).reduce((n, b) => n + (b?.shots.length ?? 0), 0);
   useEffect(() => {
-    const cur = new Set<number>();
-    for (const b of Object.values(game.boards)) for (const c of b?.shots ?? []) cur.add(c);
-    let added: number | null = null;
+    const cur = new Set<string>();
+    for (const [id, b] of Object.entries(game.boards)) for (const c of b?.shots ?? []) cur.add(`${id}:${c}`);
+    let added: string | null = null;
     for (const c of cur) if (!prevShots.current.has(c)) added = c;
     prevShots.current = cur;
     if (added != null) {
-      setFreshCell(added);
-      const t = setTimeout(() => setFreshCell(null), 650);
+      setFresh(added);
+      const t = setTimeout(() => setFresh(null), 650);
       return () => clearTimeout(t);
     }
   }, [shotCount]);
@@ -72,7 +74,7 @@ export function BattleshipBoard({
             label={p.name}
             canFire={false}
             onFire={() => {}}
-            freshCell={freshCell}
+            freshCell={freshOn(p.id)}
           />
         ))}
       </div>
@@ -88,7 +90,7 @@ export function BattleshipBoard({
         label="Enemy waters"
         canFire={myTurn}
         onFire={onFire}
-        freshCell={freshCell}
+        freshCell={freshOn(oppId)}
       />
       <FleetGrid
         size={size}
@@ -96,7 +98,7 @@ export function BattleshipBoard({
         shots={game.boards[youId]?.shots ?? []}
         hits={game.boards[youId]?.hits ?? []}
         label="Your fleet"
-        freshCell={freshCell}
+        freshCell={freshOn(youId)}
       />
     </div>
   );

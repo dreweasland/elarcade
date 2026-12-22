@@ -56,8 +56,10 @@ export function GoFishBoard({
 }) {
   const nameOf = (id: string | null) => players.find((p) => p.id === id)?.name ?? 'Someone';
 
-  const opponentId = game.seating.find((id) => id !== youId) ?? null;
-  const myHand = game.hands[youId] ?? [];
+  // Spectators watch from the first seat (its hand stays hidden).
+  const seatId = canPlay ? youId : game.seating[0];
+  const opponentId = game.seating.find((id) => id !== seatId) ?? null;
+  const myHand = game.hands[seatId] ?? [];
 
   // Group your hand into rank-stacks (in deck order).
   const groups = CARD_RANKS.map((r) => ({ rank: r, cards: myHand.filter((c) => c.rank === r) })).filter(
@@ -70,6 +72,7 @@ export function GoFishBoard({
   useEffect(() => {
     if (game.moves === prevMoves.current) return;
     prevMoves.current = game.moves;
+    setReveal(null); // a rematch can cut the last reveal short
     if (!game.lastAsk) return;
     setReveal(game.lastAsk);
     sfx.click();
@@ -79,7 +82,11 @@ export function GoFishBoard({
       clearTimeout(hit);
       clearTimeout(done);
     };
-  }, [game.moves, game.lastAsk]);
+    // Only `moves` marks a new reveal. Depending on the payload object would let
+    // any unrelated broadcast (someone joining) cancel the timers and leave the
+    // reveal, which blocks input, on screen for good.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.moves]);
 
   const yourTurn = canPlay && game.turn === youId && !reveal && !game.winner;
 
@@ -114,10 +121,11 @@ export function GoFishBoard({
 
       <section className="gf-side">
         <header className="gf-head">
-          <span className="gf-name">You</span>
+          <span className="gf-name">{canPlay ? 'You' : nameOf(seatId)}</span>
+          {!canPlay && <span className="gf-meta">{game.handCounts[seatId] ?? 0} cards</span>}
         </header>
-        <Books ranks={game.bookRanks[youId] ?? []} />
-        <p className="gf-prompt">Your hand</p>
+        <Books ranks={game.bookRanks[seatId] ?? []} />
+        {canPlay && <p className="gf-prompt">Your hand</p>}
         <div className="gf-stacks">
           {groups.map((g) => (
             <button
@@ -134,7 +142,7 @@ export function GoFishBoard({
               ))}
             </button>
           ))}
-          {groups.length === 0 && <span className="gf-none">hand empty</span>}
+          {canPlay && groups.length === 0 && <span className="gf-none">hand empty</span>}
         </div>
       </section>
     </div>

@@ -115,8 +115,15 @@ export function applyFishbowlMove(
 }
 
 /** Server-driven countdown (~1/sec). When time runs out the turn passes. */
-export function tickFishbowl(state: FishbowlState): { state: FishbowlState; changed: boolean } {
+export function tickFishbowl(state: FishbowlState): {
+  state: FishbowlState;
+  changed: boolean;
+  clockOnly?: boolean;
+} {
   if (state.phase !== 'clue' || state.winner) return { state, changed: false };
+  if (state.secondsLeft > 1) {
+    return { state: { ...state, secondsLeft: state.secondsLeft - 1 }, changed: true, clockOnly: true };
+  }
   const next: FishbowlState = structuredClone(state);
   next.secondsLeft = Math.max(0, next.secondsLeft - 1);
   if (next.secondsLeft <= 0) {

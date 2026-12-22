@@ -82,11 +82,12 @@ export function RoomScreen() {
     if (winner && !prev.current.hadWinner) {
       if (winner === 'draw') sfx.draw();
       else if (winner === state.youId) sfx.win();
+      else if (state.role === 'spectator') sfx.join();
       else sfx.lose();
     }
 
     prev.current = { status: room.status, progress, hits, hadWinner: !!winner };
-  }, [room, state.youId]);
+  }, [room, state.youId, state.role]);
 
   if (!room) {
     return <div className="room-screen connecting-msg">Connecting…</div>;
@@ -131,6 +132,16 @@ export function RoomScreen() {
     else if (g.winner === state.youId) banner = 'You win!';
     else banner = `${room.players.find((p) => p.id === g.winner)?.name ?? 'Player'} wins!`;
   }
+
+  // Joined a game already in progress: say so, rather than a board that ignores you.
+  const sittingOut =
+    !isSpectator &&
+    room.status === 'playing' &&
+    !!g &&
+    'seating' in g &&
+    !g.seating.includes(state.youId);
+  if (sittingOut) banner = "You're in next game!";
+  if (state.status === 'connecting') banner = 'Reconnecting…';
 
   const youReady = room.rematchReady.includes(state.youId);
 
@@ -236,7 +247,8 @@ export function RoomScreen() {
           game={g}
           players={room.players}
           youId={state.youId}
-          canPlay={!isSpectator}
+          canPlay={!isSpectator && !sittingOut}
+          syncId={state.syncId}
           onGuess={(text) => arcade.move({ action: 'guess', text })}
         />
       ) : g && g.kind === 'zombie' ? (
@@ -531,7 +543,8 @@ function RoomHeader({
       try {
         await navigator.share({ title: 'EL Arcade', text: `Join my game! Code: ${code}`, url });
         return;
-      } catch {
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return; // they closed the sheet
         /* fall through to clipboard */
       }
     }

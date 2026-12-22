@@ -45,6 +45,7 @@ import {
   botPig,
   botRps,
   botTicTacToe,
+  chutesBotDelay,
 } from './bots.js';
 
 export interface MoveOutcome {
@@ -65,15 +66,22 @@ export interface GameModule {
   /**
    * Optional server-driven clock. The room calls this ~once per second while
    * the game is live; return changed:true to trigger a broadcast. Used by
-   * real-time games like Draw & Guess (round countdown).
+   * real-time games like Draw & Guess (round countdown). Set clockOnly when
+   * nothing but `secondsLeft` moved: clients then get a tiny `clock` message
+   * instead of the full state.
    */
-  tick?(state: GameState): { state: GameState; changed: boolean };
+  tick?(state: GameState): { state: GameState; changed: boolean; clockOnly?: boolean };
   /**
    * Optional CPU opponent. Returns the move the bot should make now, or null
    * if it isn't this bot's turn / there's nothing to do. The room engine calls
    * this on a timer so CPU moves feel natural. Omit for games without a bot.
    */
   botMove?(state: GameState, botId: string): GameMove | null;
+  /**
+   * Optional minimum wait before a CPU acts, so it doesn't cut off the client's
+   * animation of the previous move. Defaults to the engine's ~1s pacing.
+   */
+  botDelayMs?(state: GameState): number;
   /**
    * Optional mid-game player removal (for games that seat 3+). Returns the
    * state with the player removed so the rest keep playing, or null if too few
@@ -142,6 +150,7 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
     createState: (ids, first) => createChutes(ids, first),
     applyMove: (state, playerId, move) => applyChutesMove(state as any, playerId, move as any),
     botMove: (state, botId) => botChutes(state as any, botId),
+    botDelayMs: (state) => chutesBotDelay(state as any),
     removePlayer: (state, id) => removeChutesPlayer(state as any, id),
   },
   cantstop: {
@@ -168,12 +177,14 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
     applyMove: (state, playerId, move) => applyGoFishMove(state as any, playerId, move as any),
     viewFor: (state, viewerId) => viewGoFish(state as any, viewerId),
     botMove: (state, botId) => botGoFish(state as any, botId),
+    botDelayMs: (state) => ((state as any).moves > 0 ? 2000 : 0), // ask/answer reveal
   },
   oldmaid: {
     createState: (ids, first) => createOldMaid(ids, first),
     applyMove: (state, playerId, move) => applyOldMaidMove(state as any, playerId, move as any),
     viewFor: (state, viewerId) => viewOldMaid(state as any, viewerId),
     botMove: (state, botId) => botOldMaid(state as any, botId),
+    botDelayMs: (state) => ((state as any).moves > 0 ? 1800 : 0), // card-flip reveal
   },
   rps: {
     createState: (ids) => createRps(ids),

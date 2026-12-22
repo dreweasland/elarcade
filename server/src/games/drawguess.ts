@@ -1,9 +1,9 @@
 import { DrawGuessMove, DrawGuessState, GameOptions } from '../../../shared/protocol.js';
 import { highestScorer } from './score.js';
+import { hasRoomFor, sanitizeStroke } from './strokes.js';
 
 const ROUND_SECONDS = 75;
 const REVEAL_SECONDS = 6;
-const MAX_STROKES = 4000;
 const MAX_CHAT = 24;
 const MAX_ROUNDS_PER_PLAYER = 5;
 
@@ -81,10 +81,11 @@ export function applyDrawGuessMove(
   if (state.winner) return { state, error: 'The game is over.' };
   if (move.action !== 'guess') return { state, error: 'Unknown move.' };
   if (state.phase !== 'drawing') return { state, error: 'Not guessing right now.' };
+  if (!state.seating.includes(playerId)) return { state, error: "You're in next game!" };
   if (playerId === state.drawerId) return { state, error: 'The drawer cannot guess.' };
   if (state.guessed.includes(playerId)) return { state, error: 'You already guessed it!' };
 
-  const text = (move.text || '').trim();
+  const text = typeof move.text === 'string' ? move.text.trim() : '';
   if (!text) return { state, error: 'Type a guess.' };
 
   const next: DrawGuessState = structuredClone(state);
@@ -111,8 +112,16 @@ export function applyDrawGuessMove(
 }
 
 /** Server-driven countdown. Called ~once per second by the room. */
-export function tickDrawGuess(state: DrawGuessState): { state: DrawGuessState; changed: boolean } {
+export function tickDrawGuess(state: DrawGuessState): {
+  state: DrawGuessState;
+  changed: boolean;
+  clockOnly?: boolean;
+} {
   if (state.phase === 'over' || state.winner) return { state, changed: false };
+  if (state.secondsLeft > 1) {
+    // Shallow copy: the drawing can be large and isn't touched.
+    return { state: { ...state, secondsLeft: state.secondsLeft - 1 }, changed: true, clockOnly: true };
+  }
   const next: DrawGuessState = structuredClone(state);
   next.secondsLeft = Math.max(0, next.secondsLeft - 1);
 
@@ -132,12 +141,16 @@ function endRound(state: DrawGuessState): void {
   pushChat(state, { playerId: state.drawerId, kind: 'system', text: `The word was "${state.word}".` });
 }
 
+function finishGame(state: DrawGuessState): void {
+  state.phase = 'over';
+  state.winner = highestScorer(state.seating, state.scores);
+  state.secondsLeft = 0;
+}
+
 function advanceRound(state: DrawGuessState): void {
   const nextRound = state.round + 1;
   if (nextRound >= state.totalRounds) {
-    state.phase = 'over';
-    state.winner = highestScorer(state.seating, state.scores);
-    state.secondsLeft = 0;
+    finishGame(state);
     return;
   }
   state.round = nextRound;
@@ -173,8 +186,18 @@ export function removeDrawGuessPlayer(state: DrawGuessState, id: string): DrawGu
   next.guessed = next.guessed.filter((g) => g !== id);
 
   if (state.drawerId === id) {
-    // The drawer left — hand the round to whoever followed them and redraw.
-    beginRound(next, oldSeating[(oldIdx + 1) % oldSeating.length]);
+    // The drawer left — hand over to whoever followed them.
+    const follower = oldSeating[(oldIdx + 1) % oldSeating.length];
+    if (next.phase === 'reveal') {
+      // Their round was already played, so it still counts.
+      if (next.round + 1 >= next.totalRounds) finishGame(next);
+      else {
+        next.round++;
+        beginRound(next, follower);
+      }
+    } else {
+      beginRound(next, follower); // replay the interrupted round
+    }
   } else if (next.phase === 'drawing') {
     // A guesser left — the round may now be fully guessed.
     const guessers = next.seating.filter((g) => g !== next.drawerId);
@@ -187,7 +210,8 @@ export function removeDrawGuessPlayer(state: DrawGuessState, id: string): DrawGu
 
 
 function pushChat(state: DrawGuessState, entry: Omit<DrawGuessState['chat'][number], 'id'>): void {
-  state.chat.push({ id: `ch${state.moves}-${state.chat.length}`, ...entry });
+  const lastId = Number(state.chat.at(-1)?.id.slice(2) ?? -1);
+  state.chat.push({ id: `ch${lastId + 1}`, ...entry });
   if (state.chat.length > MAX_CHAT) state.chat = state.chat.slice(-MAX_CHAT);
 }
 
@@ -209,14 +233,8 @@ export function addStroke(
   segment: DrawGuessState['strokes'][number],
 ): DrawGuessState['strokes'][number] | null {
   if (state.phase !== 'drawing') return null;
-  if (state.strokes.length >= MAX_STROKES) return null;
-  if (!segment || !Array.isArray(segment.points) || segment.points.length < 2) return null;
-  const clean: DrawGuessState['strokes'][number] = {
-    color: String(segment.color || '#fff').slice(0, 12),
-    width: Math.max(1, Math.min(40, Number(segment.width) || 4)),
-    points: segment.points.slice(0, 512).map((n) => Math.round(n)),
-  };
-  if (segment.erase === true) clean.erase = true;
+  const clean = sanitizeStroke(segment);
+  if (!clean || !hasRoomFor(state.strokes, clean)) return null;
   state.strokes.push(clean);
   return clean;
 }
@@ -235,7 +253,5 @@ export function viewDrawGuess(state: DrawGuessState, viewerId: string | null): D
     viewerId === state.drawerId ||
     (viewerId !== null && state.guessed.includes(viewerId));
   if (canSee) return state;
-  const view: DrawGuessState = structuredClone(state);
-  view.word = '';
-  return view;
+  return { ...state, word: '' }; // read-only view, so sharing the rest is safe
 }

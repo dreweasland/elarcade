@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useArcade } from './useArcade.ts';
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { RoomScreen } from './components/RoomScreen.tsx';
@@ -13,6 +13,10 @@ export function App() {
   useEffect(() => {
     arcade.tryResume();
   }, [arcade]);
+
+  // Stable identity: a new function each render would restart the toast's timer
+  // (and replay its sound) on every state update.
+  const dismissError = useCallback(() => arcade.dismissError(), [arcade]);
 
   const inRoom = state.code !== null && (state.room !== null || state.status === 'connecting');
 
@@ -30,7 +34,7 @@ export function App() {
         <ErrorBoundary>{inRoom ? <RoomScreen /> : <HomeScreen />}</ErrorBoundary>
       </main>
 
-      <ErrorToast message={state.error} onDismiss={() => arcade.dismissError()} />
+      <ErrorToast message={state.error} onDismiss={dismissError} />
     </div>
   );
 }

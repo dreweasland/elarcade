@@ -25,8 +25,10 @@ export function RpsBoard({
 }) {
   const nameOf = (id: string | null) => players.find((p) => p.id === id)?.name ?? 'Someone';
 
-  const opponentId = game.seating.find((id) => id !== youId) ?? null;
-  const youLocked = game.locked[youId];
+  // Spectators watch from the first seat.
+  const seatId = canPlay ? youId : game.seating[0];
+  const opponentId = game.seating.find((id) => id !== seatId) ?? null;
+  const youLocked = game.locked[seatId];
   const oppLocked = opponentId ? game.locked[opponentId] : false;
 
   // ----- "Rock, Paper, Scissors, Shoot!" countdown when a round resolves -----
@@ -35,6 +37,7 @@ export function RpsBoard({
   useEffect(() => {
     if (game.round === prevRound.current) return;
     prevRound.current = game.round;
+    setChant(null); // a rematch can cut the last countdown short
     if (!game.lastResult) return;
     setChant(0);
     const timers = [
@@ -45,7 +48,11 @@ export function RpsBoard({
     ];
     sfx.click();
     return () => timers.forEach(clearTimeout);
-  }, [game.round, game.lastResult]);
+    // Only `round` marks a new reveal. Depending on the payload object would let
+    // any unrelated broadcast (someone joining) cancel the timers and leave the
+    // reveal, which blocks input, on screen for good.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.round]);
 
   const result = game.lastResult;
   let resultLine: string | null = null;
@@ -61,8 +68,8 @@ export function RpsBoard({
   return (
     <div className="rps-board">
       <div className="rps-scores">
-        <span className={`rps-score ${game.winner === youId ? 'win' : ''}`}>
-          You {game.scores[youId] ?? 0}
+        <span className={`rps-score ${game.winner === seatId ? 'win' : ''}`}>
+          {canPlay ? 'You' : nameOf(seatId)} {game.scores[seatId] ?? 0}
         </span>
         <span className="rps-vs">first to {game.target}</span>
         <span className="rps-score">
@@ -80,7 +87,7 @@ export function RpsBoard({
         </div>
       ) : result ? (
         <div className="rps-reveal">
-          <span className="rps-throw pop">{EMOJI[result.picks[youId]] ?? '✊'}</span>
+          <span className="rps-throw pop">{EMOJI[result.picks[seatId]] ?? '✊'}</span>
           <span className="rps-mid">{resultLine}</span>
           <span className="rps-throw pop">
             {opponentId ? EMOJI[result.picks[opponentId]] ?? '✊' : '✊'}

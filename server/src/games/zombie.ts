@@ -57,6 +57,7 @@ export interface MoveResult {
 export function applyZombieMove(state: ZombieState, playerId: string, move: ZombieMove): MoveResult {
   if (state.winner) return { state, error: 'The game is over.' };
   if (state.turn !== playerId) return { state, error: 'It is not your turn.' };
+  if (move.action !== 'roll' && move.action !== 'bank') return { state, error: 'Unknown move.' };
 
   const next: ZombieState = structuredClone(state);
   next.moves++;

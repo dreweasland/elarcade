@@ -14,6 +14,12 @@ const clientDist = join(__dirname, '../../client/dist');
 const MAX_WS_PAYLOAD = 2 * 1024 * 1024; // 2 MiB
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 
 // Health check (handy for hosting platforms).
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
@@ -21,6 +27,10 @@ app.get('/healthz', (_req, res) => res.json({ ok: true }));
 // Serve the built client in production. In dev, Vite serves the client on its
 // own port and proxies /ws back here, so this block is simply skipped.
 if (existsSync(clientDist)) {
+  // Vite fingerprints everything in /assets, so it can be cached forever. A miss
+  // must 404 — falling through would serve index.html as JavaScript.
+  app.use('/assets', express.static(join(clientDist, 'assets'), { immutable: true, maxAge: '1y' }));
+  app.use('/assets', (_req, res) => void res.status(404).end());
   app.use(express.static(clientDist));
   app.get('*', (_req, res) => res.sendFile(join(clientDist, 'index.html')));
 }

@@ -7,6 +7,7 @@ import {
   PlayerIdentity,
   RoomState,
   ServerMessage,
+  WS_CLOSE_REPLACED,
 } from '../../shared/protocol.ts';
 
 /** Live draw events relayed from the current drawer in Draw & Guess. */
@@ -22,6 +23,8 @@ export interface ArcadeState {
   room: RoomState | null;
   /** Transient error banner text. */
   error: string | null;
+  /** Bumps on the first full state after each (re)join, so canvases can repaint. */
+  syncId: number;
 }
 
 const initialState: ArcadeState = {
@@ -31,7 +34,11 @@ const initialState: ArcadeState = {
   code: null,
   room: null,
   error: null,
+  syncId: 0,
 };
+
+/** Give up after this many failed attempts when there's no game on screen. */
+const MAX_IDLE_ATTEMPTS = 12;
 
 type Listener = (s: ArcadeState) => void;
 
@@ -49,6 +56,19 @@ export class ArcadeConnection {
   private intentionalClose = false;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastJoin: ClientMessage | null = null;
+  /** How a spectator gets back in (they have no seat token). */
+  private spectatorJoin: ClientMessage | null = null;
+  private awaitingSync = false;
+
+  constructor() {
+    // Phones freeze timers in the background — retry the moment we're back.
+    const wake = () => {
+      if (this.reconnectTimer && document.visibilityState === 'visible') this.reconnectNow();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+  }
 
   getState(): ArcadeState {
     return this.state;
@@ -70,7 +90,8 @@ export class ArcadeConnection {
   }
 
   joinRoom(code: string, player: PlayerIdentity): void {
-    this.connect({ type: 'joinRoom', code: code.toUpperCase().trim(), player });
+    this.lastJoin = { type: 'joinRoom', code: code.toUpperCase().trim(), player };
+    this.connect(this.lastJoin);
   }
 
   move(move: GameMove): void {
@@ -113,6 +134,8 @@ export class ArcadeConnection {
     this.intentionalClose = true;
     this.sendNow({ type: 'leaveRoom' });
     localStorage.removeItem(TOKEN_KEY);
+    this.pending = null;
+    this.spectatorJoin = null;
     this.clearReconnect();
     if (this.ws) this.ws.close();
     this.ws = null;
@@ -127,6 +150,7 @@ export class ArcadeConnection {
 
   private connect(firstMessage: ClientMessage): void {
     this.intentionalClose = false;
+    this.clearReconnect(); // this attempt supersedes any scheduled retry
     this.pending = firstMessage;
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -142,12 +166,19 @@ export class ArcadeConnection {
     const ws = new WebSocket(url);
     this.ws = ws;
 
+    // Ignore events from a socket we've already moved on from: a late close
+    // from the previous room must not tear down the new one.
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.reconnectAttempts = 0;
       this.flushPending();
     };
-    ws.onmessage = (ev) => this.handle(ev.data);
-    ws.onclose = () => this.onClose();
+    ws.onmessage = (ev) => {
+      if (this.ws === ws) this.handle(ev.data);
+    };
+    ws.onclose = (ev) => {
+      if (this.ws === ws) this.onClose(ev.code);
+    };
     ws.onerror = () => {
       /* close handler drives reconnect */
     };
@@ -163,7 +194,7 @@ export class ArcadeConnection {
 
   private resumeMessage(): ClientMessage | null {
     const token = localStorage.getItem(TOKEN_KEY);
-    return token ? { type: 'rejoin', token } : null;
+    return token ? { type: 'rejoin', token } : this.spectatorJoin;
   }
 
   private sendNow(msg: ClientMessage): void {
@@ -181,7 +212,14 @@ export class ArcadeConnection {
     }
     switch (msg.type) {
       case 'joined':
-        if (msg.role === 'player' && msg.token) localStorage.setItem(TOKEN_KEY, msg.token);
+        if (msg.role === 'player' && msg.token) {
+          localStorage.setItem(TOKEN_KEY, msg.token);
+          this.spectatorJoin = null;
+        } else {
+          localStorage.removeItem(TOKEN_KEY); // any old seat is gone
+          this.spectatorJoin = this.lastJoin;
+        }
+        this.awaitingSync = true;
         this.patch({
           status: 'connected',
           youId: msg.youId,
@@ -191,18 +229,40 @@ export class ArcadeConnection {
         });
         break;
       case 'roomState':
-        this.patch({ room: msg.room, status: 'connected' });
+        this.patch({
+          room: msg.room,
+          status: 'connected',
+          syncId: this.state.syncId + (this.awaitingSync ? 1 : 0),
+        });
+        this.awaitingSync = false;
         break;
+      case 'clock': {
+        const { room } = this.state;
+        if (room?.gameState && 'secondsLeft' in room.gameState) {
+          const gameState = { ...room.gameState, secondsLeft: msg.secondsLeft };
+          this.patch({ room: { ...room, gameState } });
+        }
+        break;
+      }
       case 'left':
         localStorage.removeItem(TOKEN_KEY);
         this.intentionalClose = true;
+        this.spectatorJoin = null;
         this.clearReconnect();
         if (this.ws) this.ws.close();
         this.ws = null;
-        this.patch({ ...initialState });
+        // Only explain it if they were mid-game; a stale token at startup is routine.
+        this.patch({ ...initialState, error: this.state.room ? 'That game has ended.' : null });
         break;
       case 'error':
-        this.patch({ error: msg.message });
+        if (this.state.status === 'connecting') {
+          // Couldn't get into a room (mistyped code, or a spectated room that has
+          // closed) — go back to a usable home screen.
+          this.spectatorJoin = null;
+          this.patch({ ...initialState, error: msg.message });
+        } else {
+          this.patch({ error: msg.message });
+        }
         break;
       case 'drawSegment':
         for (const fn of this.drawListeners) fn({ type: 'segment', segment: msg.segment });
@@ -213,24 +273,40 @@ export class ArcadeConnection {
     }
   }
 
-  private onClose(): void {
+  private onClose(code: number): void {
     this.ws = null;
     if (this.intentionalClose) return;
-    // Unexpected drop: if we can resume, reconnect with backoff.
-    const token = localStorage.getItem(TOKEN_KEY);
-    if (!token) {
-      this.patch({ status: 'idle' });
+    if (code === WS_CLOSE_REPLACED) {
+      // Reconnecting would just steal the seat back and forth between tabs.
+      this.patch({ ...initialState, error: 'This game was opened in another tab.' });
       return;
     }
+    // Unexpected drop: retry with backoff if there's anything to get back to.
+    const canResume = this.pending !== null || this.resumeMessage() !== null;
     this.reconnectAttempts += 1;
-    if (this.reconnectAttempts > 12) {
-      this.patch({ status: 'idle', error: 'Lost connection. Please rejoin.' });
+    if (!canResume) {
+      this.reconnectAttempts = 0;
+      this.patch({ ...initialState }); // idle on the home screen — nothing was lost
+      return;
+    }
+    if (!this.state.room && this.reconnectAttempts > MAX_IDLE_ATTEMPTS) {
+      this.pending = null;
+      this.reconnectAttempts = 0;
+      this.patch({ ...initialState, error: "Can't reach the arcade. Please try again." });
       return;
     }
     this.patch({ status: 'connecting' });
     const delay = Math.min(500 * this.reconnectAttempts, 4000);
     this.clearReconnect();
-    this.reconnectTimer = setTimeout(() => this.connect({ type: 'rejoin', token }), delay);
+    this.reconnectTimer = setTimeout(() => this.reconnectNow(), delay);
+  }
+
+  private reconnectNow(): void {
+    this.clearReconnect();
+    // An unsent create/join wins over resuming the previous seat.
+    const msg = this.pending ?? this.resumeMessage();
+    if (msg) this.connect(msg);
+    else this.patch({ ...initialState });
   }
 
   private clearReconnect(): void {

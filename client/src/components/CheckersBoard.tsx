@@ -75,7 +75,8 @@ export function CheckersBoard({
       return () => clearTimeout(t);
     }
     sfx.place();
-  }, [game.moves, game.lastCaptured]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see GoFishBoard: only a move may reset the timer
+  }, [game.moves]);
 
   const targets =
     selected !== null

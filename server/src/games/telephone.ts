@@ -1,10 +1,9 @@
-import { DrawStroke, TelephoneMove, TelephonePage, TelephoneState } from '../../../shared/protocol.js';
+import { TelephoneMove, TelephonePage, TelephoneState } from '../../../shared/protocol.js';
+import { sanitizeStrokes } from './strokes.js';
 
 const WRITE_SECONDS = 50;
 const DRAW_SECONDS = 80;
 const MAX_TEXT = 80;
-const MAX_STROKES = 4000;
-const MAX_POINTS = 512;
 
 export function createTelephone(playerIds: string[]): TelephoneState {
   const seating = [...playerIds];
@@ -67,7 +66,7 @@ export function applyTelephoneMove(
   let page: TelephonePage;
   if (state.phase === 'writing') {
     if (move.action !== 'submitText') return { state, error: 'Write your answer.' };
-    const text = (move.text || '').trim().slice(0, MAX_TEXT);
+    const text = (typeof move.text === 'string' ? move.text : '').trim().slice(0, MAX_TEXT);
     if (!text) return { state, error: 'Type something first!' };
     page = { authorId: playerId, kind: 'text', text };
   } else {
@@ -115,9 +114,16 @@ export function removeTelephonePlayer(state: TelephoneState, id: string): Teleph
 }
 
 /** Server-driven countdown (~1/sec). Submissions that don't arrive get blanks. */
-export function tickTelephone(state: TelephoneState): { state: TelephoneState; changed: boolean } {
+export function tickTelephone(state: TelephoneState): {
+  state: TelephoneState;
+  changed: boolean;
+  clockOnly?: boolean;
+} {
   if (state.phase === 'reveal' || state.phase === 'over' || state.winner) {
     return { state, changed: false };
+  }
+  if (state.secondsLeft > 1) {
+    return { state: { ...state, secondsLeft: state.secondsLeft - 1 }, changed: true, clockOnly: true };
   }
   const next: TelephoneState = structuredClone(state);
   next.secondsLeft = Math.max(0, next.secondsLeft - 1);
@@ -177,23 +183,6 @@ function stepReveal(state: TelephoneState, dir: 'next' | 'prev'): void {
       state.revealPage = state.albums[state.revealAlbum].length;
     }
   }
-}
-
-function sanitizeStrokes(strokes: DrawStroke[] | undefined): DrawStroke[] {
-  if (!Array.isArray(strokes)) return [];
-  const out: DrawStroke[] = [];
-  for (const s of strokes) {
-    if (!s || !Array.isArray(s.points) || s.points.length < 2) continue;
-    const clean: DrawStroke = {
-      color: String(s.color || '#fff').slice(0, 12),
-      width: Math.max(1, Math.min(40, Number(s.width) || 4)),
-      points: s.points.slice(0, MAX_POINTS).map((nn) => Math.round(nn)),
-    };
-    if (s.erase === true) clean.erase = true;
-    out.push(clean);
-    if (out.length >= MAX_STROKES) break;
-  }
-  return out;
 }
 
 // ---------------------------------------------------------------------------

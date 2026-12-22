@@ -1,5 +1,7 @@
 import { CheckerPiece, CheckersMove, CheckersState } from '../../../shared/protocol.js';
 
+const QUIET_LIMIT = 80; // 40 moves each without progress is a draw
+
 type Color = 'r' | 'b';
 type Board = (CheckerPiece | null)[];
 
@@ -36,6 +38,7 @@ export function createCheckers(playerIds: string[], firstPlayerId: string): Chec
     marks,
     turn: firstPlayerId,
     mustContinueFrom: null,
+    quietMoves: 0,
     lastMove: null,
     lastCaptured: [],
     winner: null,
@@ -91,6 +94,9 @@ export function applyCheckersMove(
   next.lastMove = [from, to];
   next.moves++;
 
+  // Kings shuffling forever would otherwise never end.
+  next.quietMoves = didJump || !moving.king ? 0 : state.quietMoves + 1;
+
   // Crown a man that reaches the far row (ends the turn even mid-chain).
   let kinged = false;
   const [tr] = rc(to);
@@ -110,6 +116,10 @@ export function applyCheckersMove(
   next.mustContinueFrom = null;
   next.turn = Object.keys(next.marks).find((id) => id !== playerId) ?? playerId;
   finalizeWin(next);
+  if (!next.winner && next.quietMoves >= QUIET_LIMIT) {
+    next.winner = 'draw';
+    next.turn = null;
+  }
   return { state: next };
 }
 

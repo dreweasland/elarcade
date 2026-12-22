@@ -8,10 +8,13 @@ non-obvious things that bite when extending the codebase.
 ## Commands
 
 - `npm run dev` — runs server (tsx watch) + client (Vite) together.
-- `npm run typecheck` — **the only real safety net.** Typechecks `server/tsconfig.json`
+- `npm run typecheck` — the first safety net. Typechecks `server/tsconfig.json`
   *and* the client. The server has **no build step** (it runs via `tsx`), so `npm run build`
   only builds the client — it will NOT catch server type errors. Always run `npm run typecheck`
   after server changes.
+- `npm test` — server tests (`server/test/`, node:test via tsx, ~2s). Every game in `GAMES` is
+  auto-played with random moves and leavers, so a new game without a `botMove` needs an entry in
+  `MOVES` in `games.test.ts`.
 - `npm run build` — client-only production build into `client/dist`.
 
 ## Architecture cheatsheet
@@ -24,9 +27,13 @@ non-obvious things that bite when extending the codebase.
   - **`viewFor(state, viewerId)`** — per-viewer redaction for hidden info (viewerId is
     `null` for spectators). Used by Battleship, UNO, Memory, Draw & Guess, Telephone.
   - **`tick(state)`** — server clock called ~1×/sec while `status==='playing'`; return
-    `changed:true` to broadcast. Used by timed games (Draw & Guess, Telephone).
+    `changed:true` to broadcast. Used by timed games (Draw & Guess, Telephone, Fishbowl). Add
+    `clockOnly:true` when only `secondsLeft` moved: clients get a tiny `clock` message rather
+    than the whole state (which may hold a big drawing).
   - **`botMove(state, botId)`** — CPU opponent; return the move to make now or `null`.
     Driven on a ~1s timer; chains for push-your-luck/multi-bot turns. (`server/src/games/bots.ts`)
+    Add **`botDelayMs(state)`** if the client animates moves for longer than ~1s, or the CPU's
+    next move cuts the animation off.
   - **`removePlayer(state, playerId)`** — drop a player mid-game so the rest keep going;
     return the new state, or `null` if too few remain (the room ends the round). Implemented
     for **every multiplayer game**. Turn-based games (UNO, Memory, Pig, Dots, Zombie, Chutes,
@@ -37,7 +44,8 @@ non-obvious things that bite when extending the codebase.
     their Telephone pages fill in as blanks. Only 2-player games end the round on a leave.
     This runs on an explicit leave **and** when a disconnect's grace timer expires
     (`DISCONNECT_GRACE_MS`, ~45s) — a closed tab holds the seat briefly for reconnect, then
-    drops the player so they can't stall the room. Reconnecting (rejoin) cancels the timer.
+    drops the player so they can't stall the room (unless nobody at all is connected: then seats
+    are held until the 5-minute empty-room cleanup). Reconnecting (rejoin) cancels the timer.
 
 ## Gotchas the README glosses over
 
@@ -49,6 +57,13 @@ edits in `client/src/components/RoomScreen.tsx`, not one:
    stale "Waiting…" unless you add its kind to the banner-suppression branch.
 3. The **sfx effect** has a `progress = g.moves` switch — add `moves`-based games there or
    move sound effects won't fire.
+
+Client/redaction traps that have caused real bugs:
+- **Reveal timers: key the effect on `game.moves` only.** Every broadcast creates new object
+  references, so depending on e.g. `game.lastAsk` lets an unrelated update cancel the timers.
+- **Never nest a disabled `<button>` in a clickable parent** — it swallows the click.
+- **Ids leak.** If a hidden card's `id` is derived from its face, `viewFor` must hide the id too.
+- `players` can include people not in `seating` (late joiners) — check `seating` in `applyMove`.
 
 Other engine facts worth knowing:
 - **Simultaneous / non-turn-based games are supported** — no `turn` field required

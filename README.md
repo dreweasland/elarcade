@@ -41,6 +41,13 @@ Open the client URL on two devices/tabs, create a room on one, and join with the
 code on the other. (On another device, use your computer's LAN IP, e.g.
 `http://192.168.1.20:5173`.)
 
+## Checks
+
+```bash
+npm run typecheck   # server + client
+npm test            # room engine + every game's rules
+```
+
 ## Production build
 
 ```bash

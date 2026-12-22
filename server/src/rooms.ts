@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
   AVATARS,
@@ -11,6 +12,7 @@ import {
   PlayerIdentity,
   RoomState,
   ServerMessage,
+  WS_CLOSE_REPLACED,
 } from '../../shared/protocol.js';
 import { GAME_MODULES } from './games/index.js';
 import { addStroke, clearStrokes } from './games/drawguess.js';
@@ -65,6 +67,8 @@ interface SocketMeta {
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O to avoid confusion
 const ROOM_EMPTY_GRACE_MS = 5 * 60 * 1000; // keep an empty room alive 5 min for reconnects
+const MAX_ROOMS = 2000; // memory guard; far above any real load
+const MAX_BUFFERED_BYTES = 8 * 1024 * 1024; // drop a client this far behind
 const MSG_LIMIT = 60; // max messages/sec per socket (~3x the busiest legit path)
 
 export class RoomManager {
@@ -85,7 +89,11 @@ export class RoomManager {
     } catch {
       return this.send(ws, { type: 'error', message: 'Bad message.' });
     }
-    const m = msg as { type?: string };
+    // JSON.parse happily returns null / numbers / strings — none are commands.
+    if (typeof msg !== 'object' || msg === null) {
+      return this.send(ws, { type: 'error', message: 'Bad message.' });
+    }
+    const m = msg as { type?: unknown };
     // Error boundary: a malformed/malicious command (e.g. a bad `move` that
     // makes game logic throw) must only fail this one interaction — never take
     // down the whole process and every other room with it.
@@ -117,7 +125,7 @@ export class RoomManager {
           return this.send(ws, { type: 'error', message: 'Unknown command.' });
       }
     } catch (err) {
-      console.error(`Error handling "${m.type}" message:`, err);
+      console.error('Error handling message:', String(m.type).slice(0, 40), err);
       return this.send(ws, { type: 'error', message: 'Something went wrong with that action.' });
     }
   }
@@ -132,13 +140,14 @@ export class RoomManager {
       room.spectators.delete(ws);
     } else {
       const player = room.players.find((p) => p.id === meta.playerId);
-      if (player) {
+      // Ignore a stale socket closing after the player already reconnected.
+      if (player && player.ws === ws) {
         player.ws = null; // keep the seat for a reconnect…
         this.scheduleDisconnectRemoval(room, player.id); // …but not forever
       }
     }
     this.sockets.delete(ws);
-    this.stopBots(room); // pause CPUs until a human is back
+    if (!humanConnected(room)) this.stopBots(room); // pause CPUs until a human is back
     this.scheduleCleanupIfEmpty(room);
     this.broadcast(room);
   }
@@ -148,9 +157,13 @@ export class RoomManager {
   // -------------------------------------------------------------------------
 
   private createRoom(ws: WebSocket, msg: { game: GameId; player: PlayerIdentity }): void {
-    const info = GAMES[msg.game];
-    if (!info) return this.send(ws, { type: 'error', message: 'Unknown game.' });
+    if (typeof msg.game !== 'string' || !Object.hasOwn(GAMES, msg.game)) {
+      return this.send(ws, { type: 'error', message: 'Unknown game.' });
+    }
     this.detachSocket(ws); // leave any prior room so we don't orphan it
+    if (this.rooms.size >= MAX_ROOMS) {
+      return this.send(ws, { type: 'error', message: 'The arcade is full — try again soon.' });
+    }
 
     const code = this.uniqueCode();
     const player = this.newPlayer(ws, code, msg.player);
@@ -179,9 +192,10 @@ export class RoomManager {
   }
 
   private joinRoom(ws: WebSocket, msg: { code: string; player: PlayerIdentity }): void {
-    const code = (msg.code || '').toUpperCase().trim();
+    const code = typeof msg.code === 'string' ? msg.code.toUpperCase().trim() : '';
     const room = this.rooms.get(code);
     if (!room) return this.send(ws, { type: 'error', message: 'No room with that code.' });
+    if (this.sockets.get(ws)?.roomCode === code) return this.broadcast(room); // already here
     this.detachSocket(ws); // leave any prior room so we don't orphan it
 
     const info = GAMES[room.game];
@@ -193,6 +207,7 @@ export class RoomManager {
       this.sockets.set(ws, { roomCode: code, playerId: '', spectator: true });
       this.send(ws, { type: 'joined', code, youId: '', token: '', role: 'spectator' });
       this.cancelCleanup(room);
+      this.resumeSeatTimers(room);
       this.broadcast(room);
       return;
     }
@@ -201,7 +216,9 @@ export class RoomManager {
     room.players.push(player);
     room.scores[player.id] = 0;
     this.sockets.set(ws, { roomCode: code, playerId: player.id, spectator: false });
+    this.ensureHost(room);
     this.cancelCleanup(room);
+    this.resumeSeatTimers(room);
 
     this.send(ws, { type: 'joined', code, youId: player.id, token: player.token, role: 'player' });
 
@@ -217,27 +234,38 @@ export class RoomManager {
     this.broadcast(room);
   }
 
-  private rejoin(ws: WebSocket, token: string): void {
-    for (const room of this.rooms.values()) {
-      const player = room.players.find((p) => p.token === token);
-      if (!player) continue;
-      player.ws = ws;
-      this.sockets.set(ws, { roomCode: room.code, playerId: player.id, spectator: false });
-      this.clearDisconnectTimer(room, player.id); // they're back in time
-      this.cancelCleanup(room);
-      this.send(ws, {
-        type: 'joined',
-        code: room.code,
-        youId: player.id,
-        token: player.token,
-        role: 'player',
-      });
-      this.broadcast(room);
-      this.scheduleBots(room); // resume CPUs now a human is back
-      return;
+  private rejoin(ws: WebSocket, token: unknown): void {
+    // Tokens are "<room code>.<secret>". CPU seats have an empty token, so
+    // never match on one — that would hand over the bot's seat and hand.
+    const room = typeof token === 'string' ? this.rooms.get(token.split('.')[0]) : undefined;
+    const player = room?.players.find((p) => !p.isBot && p.token === token);
+    if (!room || !player) {
+      // Token no longer valid (room expired) -> tell the client to start over.
+      return this.send(ws, { type: 'left' });
     }
-    // Token no longer valid (room expired) -> tell the client to start over.
-    this.send(ws, { type: 'left' });
+
+    const current = this.sockets.get(ws);
+    if (current && current.playerId !== player.id) this.detachSocket(ws);
+    const old = player.ws;
+    if (old && old !== ws) {
+      // The previous socket (dead Wi-Fi, or another tab) no longer owns the seat.
+      this.sockets.delete(old);
+      old.close(WS_CLOSE_REPLACED, 'replaced');
+    }
+    player.ws = ws;
+    this.sockets.set(ws, { roomCode: room.code, playerId: player.id, spectator: false });
+    this.clearDisconnectTimer(room, player.id); // they're back in time
+    this.cancelCleanup(room);
+    this.resumeSeatTimers(room);
+    this.send(ws, {
+      type: 'joined',
+      code: room.code,
+      youId: player.id,
+      token: player.token,
+      role: 'player',
+    });
+    this.broadcast(room);
+    this.scheduleBots(room); // resume CPUs now a human is back
   }
 
   private move(ws: WebSocket, move: GameMove): void {
@@ -252,6 +280,20 @@ export class RoomManager {
     this.settleResult(room);
     this.broadcast(room);
     this.scheduleBots(room);
+  }
+
+  /**
+   * Run a timer callback inside an error boundary. handleMessage has its own;
+   * without this, one bad tick would crash the process and every room with it.
+   */
+  private guarded(room: Room, what: string, fn: () => void): () => void {
+    return () => {
+      try {
+        fn();
+      } catch (err) {
+        console.error(`${what} failed (${room.game}):`, err);
+      }
+    };
   }
 
   /** Apply scoring/finish once when a game declares a winner (from a move or tick). */
@@ -297,7 +339,7 @@ export class RoomManager {
   private startGameTimer(room: Room): void {
     this.stopGameTimer(room);
     if (!GAME_MODULES[room.game].tick) return;
-    room.gameTimer = setInterval(() => this.tickOnce(room), 1000);
+    room.gameTimer = setInterval(this.guarded(room, 'Tick', () => this.tickOnce(room)), 1000);
   }
 
   /** One game-clock step. Broadcasts only if the game state actually changed. */
@@ -307,10 +349,17 @@ export class RoomManager {
     // Pause the clock while no seated human is connected, so a timed game
     // doesn't burn through rounds during the reconnect grace and leave players
     // returning to a game that skipped ahead (or ended).
-    if (!room.players.some((p) => !p.isBot && p.ws !== null)) return;
-    const { state, changed } = mod.tick(room.gameState);
+    if (!humanConnected(room)) return;
+    const { state, changed, clockOnly } = mod.tick(room.gameState);
     if (!changed) return;
     room.gameState = state;
+    if (clockOnly && 'secondsLeft' in state) {
+      // Nothing but the countdown moved — don't resend a whole drawing for it.
+      const data = JSON.stringify({ type: 'clock', secondsLeft: state.secondsLeft });
+      for (const p of room.players) if (p.ws) this.sendRaw(p.ws, data);
+      for (const s of room.spectators) this.sendRaw(s, data);
+      return;
+    }
     this.settleResult(room);
     this.broadcast(room);
     this.scheduleBots(room);
@@ -329,6 +378,13 @@ export class RoomManager {
     if (room.status !== 'finished') return;
 
     room.rematchReady.add(meta.playerId);
+    this.resolveRematch(room);
+    this.broadcast(room);
+  }
+
+  /** Start the rematch if everyone still here has asked for it. */
+  private resolveRematch(room: Room): void {
+    if (room.status !== 'finished' || room.rematchReady.size === 0) return;
     // Start again once every human seat is ready (bots are always ready).
     if (room.players.every((p) => p.isBot || room.rematchReady.has(p.id))) {
       if (room.players.length >= GAMES[room.game].minPlayers) {
@@ -342,7 +398,6 @@ export class RoomManager {
         this.stopGameTimer(room);
       }
     }
-    this.broadcast(room);
   }
 
   private startGame(ws: WebSocket, options?: GameOptions): void {
@@ -426,14 +481,15 @@ export class RoomManager {
     if (room.botTimer) return;
     if (room.status !== 'playing' || !room.gameState) return;
     // Pause CPUs while no human is watching (resumes on reconnect).
-    if (!room.players.some((p) => !p.isBot && p.ws !== null)) return;
+    if (!humanConnected(room)) return;
     const mod = GAME_MODULES[room.game];
     if (!mod.botMove) return;
     const botMove = mod.botMove;
     const ready = room.players.find((p) => p.isBot && botMove(room.gameState!, p.id) != null);
     if (!ready) return;
 
-    room.botTimer = setTimeout(() => {
+    const delay = Math.max(BOT_MOVE_MS, mod.botDelayMs?.(room.gameState) ?? 0);
+    const act = () => {
       room.botTimer = null;
       if (room.status !== 'playing' || !room.gameState || !mod.botMove) return;
       const move = mod.botMove(room.gameState, ready.id);
@@ -447,7 +503,8 @@ export class RoomManager {
       this.settleResult(room);
       this.broadcast(room);
       this.scheduleBots(room); // chain: push-your-luck, multiple bots, etc.
-    }, BOT_MOVE_MS);
+    };
+    room.botTimer = setTimeout(this.guarded(room, 'CPU move', act), delay);
   }
 
   private stopBots(room: Room): void {
@@ -516,21 +573,49 @@ export class RoomManager {
     if (room.players.every((p) => p.isBot)) {
       room.players = [];
       room.scores = {};
+      room.status = 'waiting';
+      room.gameState = null;
+      room.rematchReady.clear();
+      this.stopGameTimer(room);
+      this.stopBots(room);
     }
+    this.ensureHost(room);
+    this.resolveRematch(room); // the leaver may have been the last holdout
+  }
+
+  /** Hand the host role to the longest-seated human if the host has gone. */
+  private ensureHost(room: Room): void {
+    if (room.players.some((p) => p.id === room.hostId)) return;
+    const next = room.players.find((p) => !p.isBot);
+    if (next) room.hostId = next.id;
   }
 
   /** After a grace period, drop a still-disconnected player so play continues. */
   private scheduleDisconnectRemoval(room: Room, playerId: string): void {
     this.clearDisconnectTimer(room, playerId);
-    const timer = setTimeout(() => {
+    const expire = () => {
       room.disconnectTimers.delete(playerId);
+      // Nobody is here to be stalled, so keep the seat (e.g. a solo game on a
+      // locked phone). The empty-room timer still cleans up; resumeSeatTimers
+      // restarts this countdown if someone else comes back first.
+      if (!anyoneConnected(room)) return;
       const player = room.players.find((p) => p.id === playerId);
       if (!player || player.ws !== null) return; // gone, or reconnected in time
       this.removeSeatedPlayer(room, playerId);
       this.scheduleCleanupIfEmpty(room);
       this.broadcast(room);
-    }, DISCONNECT_GRACE_MS);
+    };
+    const timer = setTimeout(this.guarded(room, 'Seat expiry', expire), DISCONNECT_GRACE_MS);
     room.disconnectTimers.set(playerId, timer);
+  }
+
+  /** Someone is back: start the clock on any still-absent seats we were holding. */
+  private resumeSeatTimers(room: Room): void {
+    for (const p of room.players) {
+      if (!p.isBot && p.ws === null && !room.disconnectTimers.has(p.id)) {
+        this.scheduleDisconnectRemoval(room, p.id);
+      }
+    }
   }
 
   private clearDisconnectTimer(room: Room, playerId: string): void {
@@ -649,23 +734,27 @@ export class RoomManager {
     do {
       code = '';
       for (let i = 0; i < 4; i++) {
-        code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+        code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
       }
     } while (this.rooms.has(code));
     return code;
   }
 
   private scheduleCleanupIfEmpty(room: Room): void {
-    const anyConnected = room.players.some((p) => p.ws !== null) || room.spectators.size > 0;
-    if (anyConnected) return;
+    if (anyoneConnected(room)) return;
     this.cancelCleanup(room);
-    room.emptyTimer = setTimeout(() => {
-      this.stopGameTimer(room);
-      this.stopBots(room);
-      for (const t of room.disconnectTimers.values()) clearTimeout(t);
-      room.disconnectTimers.clear();
-      this.rooms.delete(room.code);
-    }, ROOM_EMPTY_GRACE_MS);
+    // Everyone left on purpose — no seat remains to reconnect to.
+    if (room.players.length === 0) return this.destroyRoom(room);
+    room.emptyTimer = setTimeout(() => this.destroyRoom(room), ROOM_EMPTY_GRACE_MS);
+  }
+
+  private destroyRoom(room: Room): void {
+    this.cancelCleanup(room);
+    this.stopGameTimer(room);
+    this.stopBots(room);
+    for (const t of room.disconnectTimers.values()) clearTimeout(t);
+    room.disconnectTimers.clear();
+    this.rooms.delete(room.code);
   }
 
   private cancelCleanup(room: Room): void {
@@ -681,7 +770,9 @@ export class RoomManager {
 
   /** Send an already-serialized payload (lets broadcast serialize once). */
   private sendRaw(ws: WebSocket, data: string): void {
-    if (ws.readyState === ws.OPEN) ws.send(data);
+    if (ws.readyState !== ws.OPEN) return;
+    if (ws.bufferedAmount > MAX_BUFFERED_BYTES) return ws.terminate(); // hopelessly behind
+    ws.send(data);
   }
 
   /** Fixed-window flood guard: true once a socket exceeds MSG_LIMIT msgs/sec. */
@@ -697,15 +788,24 @@ export class RoomManager {
   }
 }
 
+function humanConnected(room: Room): boolean {
+  return room.players.some((p) => !p.isBot && p.ws !== null);
+}
+
+function anyoneConnected(room: Room): boolean {
+  return humanConnected(room) || room.spectators.size > 0;
+}
+
+/** Crypto-random: reconnect tokens are credentials, so they must be unguessable. */
 function randomId(len: number): string {
   const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let out = '';
-  for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < len; i++) out += chars[randomInt(chars.length)];
   return out;
 }
 
-function sanitizeName(name: string | undefined): string {
-  const clean = (name || '').replace(/\s+/g, ' ').trim().slice(0, 16);
+function sanitizeName(name: unknown): string {
+  const clean = (typeof name === 'string' ? name : '').slice(0, 200).replace(/\s+/g, ' ').trim().slice(0, 16);
   return clean || 'Player';
 }
 

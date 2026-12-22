@@ -175,6 +175,12 @@ export function botChutes(state: ChutesState, botId: string): { action: 'roll' }
   return { action: 'roll' };
 }
 
+/** Let the last token finish its walk (die + 230ms/square + any slide). */
+export function chutesBotDelay(state: ChutesState): number {
+  if (state.lastRoll == null) return 0;
+  return 680 + state.lastRoll * 230 + (state.lastVia ? 1170 : 300) + 250;
+}
+
 // --- Go Fish ---------------------------------------------------------------
 
 export function botGoFish(state: GoFishState, botId: string): { action: 'ask'; rank: CardRank } | null {

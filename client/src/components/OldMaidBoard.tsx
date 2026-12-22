@@ -38,8 +38,10 @@ export function OldMaidBoard({
 }) {
   const nameOf = (id: string | null) => players.find((p) => p.id === id)?.name ?? 'Someone';
 
-  const opponentId = game.seating.find((id) => id !== youId) ?? null;
-  const myHand = game.hands[youId] ?? [];
+  // Spectators watch from the first seat (its hand stays hidden).
+  const seatId = canPlay ? youId : game.seating[0];
+  const opponentId = game.seating.find((id) => id !== seatId) ?? null;
+  const myHand = game.hands[seatId] ?? [];
   const oppCount = opponentId ? game.handCounts[opponentId] ?? 0 : 0;
 
   // ----- draw reveal animation -----
@@ -48,6 +50,7 @@ export function OldMaidBoard({
   useEffect(() => {
     if (game.moves === prevMoves.current) return;
     prevMoves.current = game.moves;
+    setReveal(null); // a rematch can cut the last reveal short
     if (!game.lastDrawn) return;
     setReveal({ card: game.lastDrawn, paired: game.lastPaired });
     sfx.click();
@@ -57,7 +60,11 @@ export function OldMaidBoard({
       clearTimeout(flip);
       clearTimeout(done);
     };
-  }, [game.moves, game.lastDrawn, game.lastPaired]);
+    // Only `moves` marks a new reveal. Depending on the payload object would let
+    // any unrelated broadcast (someone joining) cancel the timers and leave the
+    // reveal, which blocks input, on screen for good.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.moves]);
 
   // Hold off interaction until the reveal finishes, so the wind-up is seen.
   const yourTurn = canPlay && game.turn === youId && !reveal && !game.winner;
@@ -99,16 +106,18 @@ export function OldMaidBoard({
 
       <section className="om-side">
         <header className="om-head">
-          <span className="om-name">You</span>
+          <span className="om-name">{canPlay ? 'You' : nameOf(seatId)}</span>
           <span className="om-sub">pairs won</span>
         </header>
-        <Pairs cards={game.discards[youId] ?? []} />
-        <p className="om-prompt">Your hand</p>
+        <Pairs cards={game.discards[seatId] ?? []} />
+        <p className="om-prompt">{canPlay ? 'Your hand' : 'Their hand'}</p>
         <div className="om-fan">
           {myHand.map((c) => (
             <CardFace key={c.id} card={c} small />
           ))}
-          {myHand.length === 0 && <span className="om-none">safe — no cards left</span>}
+          {!canPlay &&
+            Array.from({ length: game.handCounts[seatId] ?? 0 }, (_, i) => <CardFace key={i} faceDown />)}
+          {canPlay && myHand.length === 0 && <span className="om-none">safe — no cards left</span>}
         </div>
       </section>
     </div>

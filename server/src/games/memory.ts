@@ -34,13 +34,13 @@ export function createMemory(
   const pairCount = (rows * cols) / 2;
   const faces = shuffle(FACES).slice(0, pairCount);
 
-  let n = 0;
-  const deck: MemoryCard[] = shuffle(
-    faces.flatMap((face) => [
-      { id: `m${n++}`, face, matchedBy: null },
-      { id: `m${n++}`, face, matchedBy: null },
-    ]),
-  );
+  // Number cards by position *after* shuffling: ids travel with face-down
+  // cards, so numbering pairs first would reveal every match.
+  const deck: MemoryCard[] = shuffle(faces.flatMap((face) => [face, face])).map((face, i) => ({
+    id: `m${i}`,
+    face,
+    matchedBy: null,
+  }));
 
   const scores: Record<string, number> = {};
   for (const id of playerIds) scores[id] = 0;
@@ -124,9 +124,6 @@ function nextPlayer(state: MemoryState, fromId: string): string {
   return state.seating[(idx + 1) % state.seating.length];
 }
 
-/** Most pairs wins; a tie for the lead is a draw. */
-
-/** Hide the faces of cards that aren't currently face-up or matched. */
 /** Drop a player mid-game; returns null if too few remain to continue. */
 export function removeMemoryPlayer(state: MemoryState, id: string): MemoryState | null {
   const seat = removeSeat(state.seating, state.turn, id);
@@ -142,6 +139,7 @@ export function removeMemoryPlayer(state: MemoryState, id: string): MemoryState 
   return next;
 }
 
+/** Hide the faces of cards that aren't currently face-up or matched. */
 export function viewMemory(state: MemoryState, _viewerId: string | null): MemoryState {
   const view: MemoryState = structuredClone(state);
   view.cards = view.cards.map((card, idx) => {

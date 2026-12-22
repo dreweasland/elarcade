@@ -89,6 +89,10 @@ export function applyUnoMove(state: UnoState, playerId: string, move: UnoMove): 
   const next: UnoState = structuredClone(state);
   const pending = next.pendingPlay && next.pendingPlay.player === playerId ? next.pendingPlay : null;
 
+  if (move.action !== 'pass' && move.action !== 'draw' && move.action !== 'play') {
+    return { state, error: 'Unknown move.' };
+  }
+
   if (move.action === 'pass') {
     if (!pending) return { state, error: 'You can only pass after drawing.' };
     next.pendingPlay = null;
@@ -125,7 +129,7 @@ export function applyUnoMove(state: UnoState, playerId: string, move: UnoMove): 
     return { state, error: "That card doesn't match." };
   }
   const isWild = card.kind === 'wild' || card.kind === 'wild4';
-  if (isWild && !move.chosenColor) return { state, error: 'Pick a color for your wild card.' };
+  if (isWild && !COLORS.includes(move.chosenColor as UnoColor)) return { state, error: 'Pick a color for your wild card.' };
 
   // Remove from hand, place on discard.
   next.hands[playerId] = hand.filter((c) => c.id !== card.id);
@@ -300,6 +304,9 @@ function tag(playerId: string): string {
 export function viewUno(state: UnoState, viewerId: string | null): UnoState {
   const view: UnoState = structuredClone(state);
   view.drawPile = [];
+  // Card ids map to faces (the deck is built in order), so the id of a
+  // just-drawn card would reveal it to everyone else.
+  if (view.pendingPlay && view.pendingPlay.player !== viewerId) view.pendingPlay.cardId = '';
   // Send only the top discard card.
   view.discard = [top(state)];
   for (const pid of Object.keys(view.hands)) {

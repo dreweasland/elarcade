@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FishbowlRound, FishbowlState, PublicPlayer } from '../../../shared/protocol.ts';
 import { AvatarIcon } from './AvatarIcon.tsx';
 
@@ -43,6 +43,10 @@ export function FishbowlBoard({
 
   // ---- writing: each player fills the bowl ----
   const [words, setWords] = useState<string[]>(() => Array(game.wordsPerPlayer).fill(''));
+  // A rematch reuses this component — start with empty boxes, not last game's words.
+  useEffect(() => {
+    if (game.phase === 'writing') setWords(Array(game.wordsPerPlayer).fill(''));
+  }, [game.phase, game.wordsPerPlayer]);
   const youSubmitted = game.submitted.includes(youId);
 
   const teamBadge = (team: 0 | 1) => (
