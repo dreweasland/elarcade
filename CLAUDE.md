@@ -54,6 +54,9 @@ non-obvious things that bite when extending the codebase.
 if the new game supports them, and it always returns to the lobby. `GamePicker.tsx` is the shared
 grid for this and the home screen.
 
+**Rules.** `client/src/rules.ts` holds the "How to play" text (every `GameId` needs an entry, or
+typecheck fails). It describes our house rules, so change it whenever a game's logic changes.
+
 **Ending a round.** `useResult` (`client/src/result.ts`) holds the banner, sound, score, buttons
 and `Celebration` until the winning move has finished animating. A new game whose last move
 animates for longer than ~0.7s needs an entry in `lastMoveMs`, and its board must not show the

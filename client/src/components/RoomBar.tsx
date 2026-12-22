@@ -4,12 +4,13 @@ import { sfx } from '../sounds.ts';
 import { AvatarIcon } from './AvatarIcon.tsx';
 import { MuteButton } from './MuteButton.tsx';
 
-/** One slim row: leave, game name, room code, sound. */
+/** One slim row: leave, game name (tap for the rules), room code, sound. */
 export function RoomBar({
   title,
   code,
   confirmLeave,
   onLeave,
+  onHelp,
 }: {
   title: string;
   /** Omitted in the lobby, which shows the code large. */
@@ -17,6 +18,7 @@ export function RoomBar({
   /** Ask for a second tap — leaving mid-game can end it for everyone. */
   confirmLeave: boolean;
   onLeave: () => void;
+  onHelp: () => void;
 }) {
   const [asking, setAsking] = useState(false);
   useEffect(() => {
@@ -47,7 +49,15 @@ export function RoomBar({
           </svg>
         )}
       </button>
-      <h1 className="room-game">{title}</h1>
+      <h1 className="room-game">
+        <button onClick={onHelp} title="How to play">
+          {title}
+          <span className="help-mark" aria-hidden="true">
+            ?
+          </span>
+          <span className="sr-only">, how to play</span>
+        </button>
+      </h1>
       {code && <ShareCode code={code} />}
       <MuteButton />
     </header>

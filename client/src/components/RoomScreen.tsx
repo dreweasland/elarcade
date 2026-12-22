@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BOT_GAMES, GAMES, GameId, GameOptions } from '../../../shared/protocol.ts';
 import { useArcade } from '../useArcade.ts';
 import { useResult } from '../result.ts';
+import { RULES } from '../rules.ts';
 import { sfx } from '../sounds.ts';
 import { TicTacToeBoard } from './TicTacToeBoard.tsx';
 import { ConnectFourBoard } from './ConnectFourBoard.tsx';
@@ -47,8 +48,12 @@ export function RoomScreen() {
   const { state, arcade } = useArcade();
   const room = state.room;
   const [picking, setPicking] = useState(false);
+  const [helping, setHelping] = useState(false);
   const prev = useRef({ game: '', status: '', progress: 0, hits: 0 });
   const { revealed, celebrating } = useResult(room);
+
+  // Changing game swaps the rules out from under a reader. A round starting doesn't.
+  useEffect(() => setHelping(false), [room?.game]);
 
   // A round starting (or the game changing) under an open picker closes it for good.
   useEffect(() => setPicking(false), [room?.game, room?.status]);
@@ -224,6 +229,7 @@ export function RoomScreen() {
         code={g ? room.code : undefined}
         confirmLeave={room.status === 'playing' && !isSpectator}
         onLeave={() => arcade.leave()}
+        onHelp={() => setHelping(true)}
       />
 
       {(showStrip || isSpectator || room.spectators > 0) && (
@@ -430,11 +436,16 @@ export function RoomScreen() {
             onAddBot={() => arcade.addBot()}
             onRemoveBot={() => arcade.removeBot()}
           />
-          {canChange && (
-            <button className="link-btn" onClick={() => setPicking(true)}>
-              Change game
+          <div className="lobby-links">
+            <button className="link-btn" onClick={() => setHelping(true)}>
+              How to play
             </button>
-          )}
+            {canChange && (
+              <button className="link-btn" onClick={() => setPicking(true)}>
+                Change game
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -453,6 +464,23 @@ export function RoomScreen() {
             </button>
           )}
         </div>
+      )}
+
+      {helping && (
+        <Modal className="help-dialog" label={`How to play ${info.name}`} onClose={() => setHelping(false)}>
+          <h2 className="home-title">
+            <GameIcon id={room.game} /> {info.name}
+          </h2>
+          <p className="help-goal">{RULES[room.game].goal}</p>
+          <ul>
+            {RULES[room.game].steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ul>
+          <button className="btn primary big" onClick={() => setHelping(false)}>
+            Got it
+          </button>
+        </Modal>
       )}
 
       {picking && canChange && (
