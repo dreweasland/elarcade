@@ -87,6 +87,7 @@ export function applyMemoryMove(
   if (next.flipped.includes(i)) return { state, error: 'That card is already face up.' };
 
   next.flipped.push(i);
+  next.seen = [...(next.seen ?? []).filter((j) => j !== i), i];
   next.moves++;
 
   if (next.flipped.length < 2) {
@@ -102,6 +103,7 @@ export function applyMemoryMove(
     next.cards[b].matchedBy = playerId;
     next.scores[playerId] = (next.scores[playerId] ?? 0) + 1;
     next.flipped = [];
+    next.seen = next.seen.filter((j) => j !== a && j !== b);
     next.lastResult = 'match';
 
     if (next.cards.every((c) => c.matchedBy)) {
@@ -142,6 +144,7 @@ export function removeMemoryPlayer(state: MemoryState, id: string): MemoryState 
 /** Hide the faces of cards that aren't currently face-up or matched. */
 export function viewMemory(state: MemoryState, _viewerId: string | null): MemoryState {
   const view: MemoryState = structuredClone(state);
+  delete view.seen;
   view.cards = view.cards.map((card, idx) => {
     const visible = card.matchedBy !== null || view.flipped.includes(idx);
     return visible ? card : { ...card, face: '' };

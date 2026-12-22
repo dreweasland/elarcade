@@ -112,6 +112,10 @@ export class ArcadeConnection {
     this.sendNow({ type: 'changeGame', game });
   }
 
+  endGame(): void {
+    this.sendNow({ type: 'endGame' });
+  }
+
   addBot(): void {
     this.sendNow({ type: 'addBot' });
   }

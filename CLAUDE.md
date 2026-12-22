@@ -52,7 +52,8 @@ non-obvious things that bite when extending the codebase.
 **Changing game in a room.** The host can swap games from the lobby or a finished round
 (`changeGame` in `rooms.ts`). Code, players and scores carry over, watchers get seats, CPUs stay
 if the new game supports them, and it always returns to the lobby. `GamePicker.tsx` is the shared
-grid for this and the home screen.
+grid for this and the home screen. Mid-game, the host's back button offers `endGame`, which
+calls off the round (no points) and takes everyone back to the lobby.
 
 **Rules.** `client/src/rules.ts` holds the "How to play" text (every `GameId` needs an entry, or
 typecheck fails). It describes our house rules, so change it whenever a game's logic changes.

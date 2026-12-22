@@ -220,3 +220,26 @@ test('changing game keeps CPUs that fit, and drops the rest', () => {
   assert.equal(other.room.players.length, 1);
   assert.equal(Object.keys(other.room.scores).length, 1);
 });
+
+test('the host can end a game: everyone returns to the lobby and nobody scores', () => {
+  const { players, connect, code } = seat('pig', 2);
+  players[0].say({ type: 'addBot' });
+  players[0].say({ type: 'startGame' });
+  const late = connect();
+  late.say({ type: 'joinRoom', code, player: me });
+
+  players[1].say({ type: 'endGame' });
+  assert.equal(players[1].last('error').message, 'Only the host can end the game.');
+  assert.equal(players[0].room.status, 'playing');
+
+  players[0].say({ type: 'endGame' });
+  const { room } = players[1];
+  assert.deepEqual([room.status, room.gameState, room.players.length], ['waiting', null, 4]);
+  assert.ok(Object.values(room.scores).every((n) => n === 0));
+  assert.equal(late.last('error').message, 'P0 ended the game.');
+  assert.equal(players[0].last('error'), undefined);
+  mock.timers.tick(10_000); // no CPU move left behind to revive it
+  assert.equal(players[0].room.status, 'waiting');
+  players[0].say({ type: 'startGame' });
+  assert.equal(players[0].room.status, 'playing');
+});

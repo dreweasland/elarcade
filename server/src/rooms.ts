@@ -115,6 +115,8 @@ export class RoomManager {
           return this.startGame(ws, (msg as any).options);
         case 'changeGame':
           return this.changeGame(ws, (msg as any).game);
+        case 'endGame':
+          return this.endGame(ws);
         case 'addBot':
           return this.addBot(ws);
         case 'removeBot':
@@ -418,6 +420,23 @@ export class RoomManager {
     room.rematchReady.clear();
     this.stopGameTimer(room);
     this.stopBots(room);
+  }
+
+  /** Call off the round: nobody scores, and everyone stays in the room. */
+  private endGame(ws: WebSocket): void {
+    const { room, meta } = this.context(ws) ?? {};
+    if (!room || !meta || meta.spectator) return;
+    if (meta.playerId !== room.hostId) {
+      return this.send(ws, { type: 'error', message: 'Only the host can end the game.' });
+    }
+    if (room.status !== 'playing') return; // it finished on its own first
+    this.backToLobby(room);
+    this.broadcast(room);
+    const host = room.players.find((p) => p.id === room.hostId);
+    this.relayToOthers(room, room.hostId, {
+      type: 'error',
+      message: `${host?.name ?? 'The host'} ended the game.`,
+    });
   }
 
   /**

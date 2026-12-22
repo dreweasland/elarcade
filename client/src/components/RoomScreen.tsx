@@ -49,14 +49,18 @@ export function RoomScreen() {
   const room = state.room;
   const [picking, setPicking] = useState(false);
   const [helping, setHelping] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const prev = useRef({ game: '', status: '', progress: 0, hits: 0 });
   const { revealed, celebrating } = useResult(room);
 
   // Changing game swaps the rules out from under a reader. A round starting doesn't.
   useEffect(() => setHelping(false), [room?.game]);
 
-  // A round starting (or the game changing) under an open picker closes it for good.
-  useEffect(() => setPicking(false), [room?.game, room?.status]);
+  // A round starting or ending under an open menu closes it for good.
+  useEffect(() => {
+    setPicking(false);
+    setLeaving(false);
+  }, [room?.game, room?.status]);
 
   // React to game-state transitions with sound effects.
   useEffect(() => {
@@ -187,6 +191,7 @@ export function RoomScreen() {
   if (sittingOut) banner = "You're in next game!";
   if (state.status === 'connecting') banner = 'Reconnecting…';
 
+  const canEnd = !isSpectator && state.youId === room.hostId && room.status === 'playing';
   const canChange =
     !isSpectator && state.youId === room.hostId && (room.status === 'waiting' || revealed);
   const youReady = room.rematchReady.includes(state.youId);
@@ -227,8 +232,8 @@ export function RoomScreen() {
       <RoomBar
         title={info.name}
         code={g ? room.code : undefined}
-        confirmLeave={room.status === 'playing' && !isSpectator}
-        onLeave={() => arcade.leave()}
+        confirmLeave={room.status === 'playing' && !isSpectator && !canEnd}
+        onLeave={() => (canEnd ? setLeaving(true) : arcade.leave())}
         onHelp={() => setHelping(true)}
       />
 
@@ -464,6 +469,22 @@ export function RoomScreen() {
             </button>
           )}
         </div>
+      )}
+
+      {leaving && canEnd && (
+        <Modal className="leave-dialog" label="Stop playing?" onClose={() => setLeaving(false)}>
+          <h2 className="home-title">Stop playing?</h2>
+          <button className="btn primary big" onClick={() => arcade.endGame()}>
+            End game
+          </button>
+          <p>Everyone goes back to the lobby. Same code, wins kept.</p>
+          <button className="btn ghost" onClick={() => arcade.leave()}>
+            Leave the room
+          </button>
+          <button className="link-btn" onClick={() => setLeaving(false)}>
+            Keep playing
+          </button>
+        </Modal>
       )}
 
       {helping && (

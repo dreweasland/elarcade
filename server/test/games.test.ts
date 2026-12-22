@@ -206,3 +206,66 @@ test('checkers: king shuffling is eventually a draw', () => {
   s = mod.applyMove(s, 'a', botCheckers(s, 'a')!).state;
   assert.equal(s.winner, 'draw');
 });
+
+test('memory CPU recalls recent cards only, and never peeks', () => {
+  const mod = GAME_MODULES.memory;
+  const s: any = mod.createState(['a', 'b'], 'a', { size: 'small' });
+  const faces = 'AABBCCDDEEFFGGHH';
+  s.cards.forEach((c: any, i: number) => (c.face = faces[i]));
+  const flip = (st: any) => (mod.botMove!(st, 'a') as any).index;
+  // Knows a pair: takes it, both halves.
+  assert.ok([2, 3].includes(flip({ ...s, seen: [2, 5, 3] })));
+  assert.equal(flip({ ...s, seen: [2, 5, 3], flipped: [2] }), 3);
+  // Saw it too long ago: no longer certain to find it.
+  const old = { ...s, seen: [3, 4, 6, 8, 10, 12, 14], flipped: [2] };
+  const tries = new Set(Array.from({ length: 200 }, () => flip(old)));
+  assert.ok(tries.size > 5);
+  // What clients receive never includes the bookkeeping.
+  assert.ok(!('seen' in mod.viewFor!(mod.applyMove(s, 'a', { action: 'flip', index: 0 }).state, null)));
+});
+
+test('dots CPU takes boxes and avoids giving them away', () => {
+  const mod = GAME_MODULES.dots;
+  const s: any = mod.createState(['a', 'b'], 'a', { size: 'small' });
+  s.hEdges[0] = s.vEdges[0] = true; // two sides of the top-left box
+  for (let i = 0; i < 60; i++) {
+    const after: any = mod.applyMove(s, 'a', mod.botMove!(s, 'a')!).state;
+    assert.ok(!(after.hEdges[3] || after.vEdges[1]), 'gave away the third side');
+  }
+  s.hEdges[3] = true; // now it can be finished
+  assert.equal((mod.applyMove(s, 'a', mod.botMove!(s, 'a')!).state as any).scores.a, 1);
+});
+
+test('dice CPUs know when to stop', () => {
+  const z: any = GAME_MODULES.zombie.createState(['a', 'b'], 'a');
+  const zombie = (patch: object) => (GAME_MODULES.zombie.botMove!({ ...z, ...patch }, 'a') as any).action;
+  assert.equal(zombie({ brains: 0, shotguns: 2 }), 'roll'); // nothing to lose
+  assert.equal(zombie({ brains: 2, shotguns: 2 }), 'bank');
+  assert.equal(zombie({ brains: 2, shotguns: 0 }), 'roll');
+  assert.equal(zombie({ brains: 1, scores: { a: 12, b: 0 } }), 'bank'); // that wins it
+
+  const c: any = GAME_MODULES.cantstop.createState(['a', 'b'], 'a');
+  const climb = (patch: object) => (GAME_MODULES.cantstop.botMove!({ ...c, ...patch }, 'a') as any).action;
+  assert.equal(climb({}), 'roll');
+  assert.equal(climb({ runners: { 6: 1, 7: 1, 8: 1 } }), 'roll');
+  assert.equal(climb({ runners: { 2: 3, 7: 1, 8: 1 } }), 'stop'); // reached the top
+  assert.equal(climb({ runners: { 7: 13 }, claimed: { 2: 'a', 3: 'a' } }), 'stop'); // that wins it
+});
+
+test('new CPUs beat random play', () => {
+  for (const game of ['memory', 'dots', 'zombie', 'cantstop'] as const) {
+    const mod = GAME_MODULES[game];
+    let wins = 0;
+    for (let i = 0; i < 60; i++) {
+      let s: any = mod.createState(['cpu', 'rnd'], i % 2 ? 'cpu' : 'rnd', {});
+      while (!s.winner) {
+        const move = s.turn === 'cpu' ? mod.botMove!(s, 'cpu') : MOVES[game]!(s, 'rnd');
+        const res = mod.applyMove(s, s.turn, move as GameMove);
+        assert.equal(res.error, undefined);
+        s = res.state;
+      }
+      if (s.winner === 'cpu') wins++;
+    }
+    assert.ok(wins > 33, `${game}: only won ${wins}/60`);
+  }
+});

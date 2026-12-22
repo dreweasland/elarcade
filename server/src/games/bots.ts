@@ -8,17 +8,23 @@ import {
   BattleshipState,
   C4_COLS,
   C4_ROWS,
+  CantStopMove,
+  CantStopState,
   CardRank,
   CheckerPiece,
   CheckersState,
   ChutesState,
   ConnectFourState,
+  DotsMove,
+  DotsState,
   GoFishState,
   LUDO_LAST_RING_REL,
   LUDO_RING_LEN,
   LUDO_SAFE,
   LUDO_START,
   LudoState,
+  MemoryMove,
+  MemoryState,
   OldMaidState,
   PigState,
   RpsPick,
@@ -29,6 +35,8 @@ import {
   UnoMove,
   UnoState,
   WINNING_LINES,
+  ZombieMove,
+  ZombieState,
 } from '../../../shared/protocol.js';
 import { isPlayable } from './uno.js';
 
@@ -351,4 +359,128 @@ function randomFleet({ fleet, size }: BattleshipState): Array<{ name: string; ce
       return { name: ship.name, cells };
     }
   });
+}
+
+// --- Memory Match ----------------------------------------------------------
+
+const MEMORY_RECALL = 6; // only remembers the last few cards shown, like a person
+
+export function botMemory(state: MemoryState, botId: string): MemoryMove | null {
+  if (state.winner || state.turn !== botId) return null;
+  const held = state.flipped.length === 1 ? state.flipped[0] : null;
+  const recalled = (state.seen ?? []).slice(-MEMORY_RECALL).filter((i) => i !== held);
+  const partner = (i: number, among: number[]) =>
+    among.find((j) => j !== i && state.cards[j].face === state.cards[i].face);
+
+  if (held !== null) {
+    const match = partner(held, recalled);
+    if (match !== undefined) return { action: 'flip', index: match };
+  } else {
+    const known = recalled.find((i) => partner(i, recalled) !== undefined);
+    if (known !== undefined) return { action: 'flip', index: known };
+  }
+  // Try something new rather than a card it already knows is no help.
+  const open = state.cards.map((_, i) => i).filter((i) => !state.cards[i].matchedBy && i !== held);
+  const fresh = open.filter((i) => !recalled.includes(i));
+  return { action: 'flip', index: pick(fresh.length ? fresh : open) };
+}
+
+// --- Dots & Boxes ----------------------------------------------------------
+
+export function botDots(state: DotsState, botId: string): DotsMove | null {
+  if (state.winner || state.turn !== botId) return null;
+  const { rows, cols } = state;
+  const h = state.hEdges.slice();
+  const v = state.vEdges.slice();
+  type Edge = { edge: 'h' | 'v'; r: number; c: number };
+  const drawn = (e: Edge) => (e.edge === 'h' ? h[e.r * cols + e.c] : v[e.r * (cols + 1) + e.c]);
+  const set = (e: Edge, on: boolean) => {
+    if (e.edge === 'h') h[e.r * cols + e.c] = on;
+    else v[e.r * (cols + 1) + e.c] = on;
+  };
+  const sidesOf = (r: number, c: number): Edge[] => [
+    { edge: 'h', r, c },
+    { edge: 'h', r: r + 1, c },
+    { edge: 'v', r, c },
+    { edge: 'v', r, c: c + 1 },
+  ];
+  const boxes: Array<[number, number]> = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) boxes.push([r, c]);
+  /** The line that would finish a box, if one is there for the taking. */
+  const finisher = (): Edge | undefined => {
+    for (const [r, c] of boxes) {
+      const open = sidesOf(r, c).filter((e) => !drawn(e));
+      if (open.length === 1) return open[0];
+    }
+    return undefined;
+  };
+
+  const take = finisher();
+  if (take) return { action: 'edge', ...take };
+
+  const open: Edge[] = [];
+  for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) open.push({ edge: 'h', r, c });
+  for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) open.push({ edge: 'v', r, c });
+  /** How many lines the next player could then draw in a row, each closing a box. */
+  const gives = (e: Edge): number => {
+    const added = [e];
+    set(e, true);
+    for (let f = finisher(); f; f = finisher()) {
+      set(f, true);
+      added.push(f);
+    }
+    for (const a of added) set(a, false);
+    return added.length - 1;
+  };
+  const rated = open.filter((e) => !drawn(e)).map((e) => ({ e, cost: gives(e) }));
+  if (!rated.length) return null;
+  const least = Math.min(...rated.map((x) => x.cost));
+  return { action: 'edge', ...pick(rated.filter((x) => x.cost === least)).e };
+}
+
+// --- Zombie Dice -----------------------------------------------------------
+
+export function botZombie(state: ZombieState, botId: string): ZombieMove | null {
+  if (state.winner || state.turn !== botId) return null;
+  const { brains, shotguns } = state;
+  if (brains === 0) return { action: 'roll' };
+  if ((state.scores[botId] ?? 0) + brains >= state.target) return { action: 'bank' };
+  const enough = shotguns >= 2 ? 1 : shotguns === 1 ? 4 : 7;
+  return { action: brains >= enough ? 'bank' : 'roll' };
+}
+
+// --- Can't Stop ------------------------------------------------------------
+
+/** Steps on rare columns are harder won, so they count for more. */
+const csWeight = (col: number) => Math.abs(col - 7) + 1;
+
+export function botCantStop(state: CantStopState, botId: string): CantStopMove | null {
+  if (state.winner || state.turn !== botId) return null;
+  const mine = state.progress[botId] ?? {};
+  const runners = Object.keys(state.runners).map(Number);
+
+  if (state.phase === 'choosing' && state.options) {
+    // Prefer climbing columns that are already well up, and starting fewer new ones.
+    const worth = ({ cols }: { cols: number[] }) =>
+      cols.reduce((sum, col) => {
+        const at = state.runners[col] ?? mine[col] ?? 0;
+        const fresh = state.runners[col] === undefined ? 0.35 : 0;
+        return sum + 0.4 + (at + 1) / state.heights[col] + (7 - csWeight(col)) * 0.05 - fresh;
+      }, 0);
+    const scores = state.options.map(worth);
+    return { action: 'choose', index: scores.indexOf(Math.max(...scores)) };
+  }
+
+  if (!runners.length) return { action: 'roll' };
+  const topped = runners.filter((col) => state.runners[col] >= state.heights[col]).length;
+  const claimed = Object.values(state.claimed).filter((id) => id === botId).length;
+  if (claimed + topped >= state.claimsToWin) return { action: 'stop' };
+  if (runners.length < 3) return { action: 'roll' }; // a bust is unlikely while columns are free
+  if (topped) return { action: 'stop' };
+  // Bank once the climb at risk is worth more than another step ("rule of 28").
+  const atRisk = runners.reduce(
+    (sum, col) => sum + (state.runners[col] - (mine[col] ?? 0) + 1) * csWeight(col),
+    0,
+  );
+  return { action: atRisk >= 28 ? 'stop' : 'roll' };
 }

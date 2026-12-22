@@ -43,16 +43,20 @@ import {
 } from './liftoff.js';
 import {
   botBattleship,
+  botCantStop,
   botCheckers,
   botChutes,
   botConnectFour,
+  botDots,
   botGoFish,
   botLudo,
+  botMemory,
   botOldMaid,
   botPig,
   botRps,
   botTicTacToe,
   botUno,
+  botZombie,
   chutesBotDelay,
 } from './bots.js';
 
@@ -130,6 +134,8 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
     createState: (ids, first, options) => createMemory(ids, first, options),
     applyMove: (state, playerId, move) => applyMemoryMove(state as any, playerId, move as any),
     viewFor: (state, viewerId) => viewMemory(state as any, viewerId),
+    botMove: (state, botId) => botMemory(state as any, botId),
+    botDelayMs: (state) => ((state as any).flipped.length === 2 ? 2200 : 0), // let everyone see a missed pair
     removePlayer: (state, id) => removeMemoryPlayer(state as any, id),
   },
   pig: {
@@ -141,6 +147,7 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
   dots: {
     createState: (ids, first, options) => createDots(ids, first, options),
     applyMove: (state, playerId, move) => applyDotsMove(state as any, playerId, move as any),
+    botMove: (state, botId) => botDots(state as any, botId),
     removePlayer: (state, id) => removeDotsPlayer(state as any, id),
   },
   drawguess: {
@@ -154,6 +161,8 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
     createState: (ids, first) => createZombie(ids, first),
     applyMove: (state, playerId, move) => applyZombieMove(state as any, playerId, move as any),
     viewFor: (state, viewerId) => viewZombie(state as any, viewerId),
+    botMove: (state, botId) => botZombie(state as any, botId),
+    botDelayMs: (state) => ((state as any).rolled ? 1900 : 0), // dice settle, then time to read them
     removePlayer: (state, id) => removeZombiePlayer(state as any, id),
   },
   chutes: {
@@ -166,6 +175,9 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
   cantstop: {
     createState: (ids, first) => createCantStop(ids, first),
     applyMove: (state, playerId, move) => applyCantStopMove(state as any, playerId, move as any),
+    botMove: (state, botId) => botCantStop(state as any, botId),
+    // Dice settle, then time to read them; no wait after a climb.
+    botDelayMs: (state) => ((state as any).busted ? 1900 : (state as any).phase === 'choosing' ? 1400 : 0),
     removePlayer: (state, id) => removeCantStopPlayer(state as any, id),
   },
   telephone: {

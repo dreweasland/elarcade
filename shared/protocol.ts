@@ -88,6 +88,10 @@ export const BOT_GAMES: GameId[] = [
   'ludo',
   'uno',
   'battleship',
+  'memory',
+  'dots',
+  'zombie',
+  'cantstop',
 ];
 
 /** True when one person can play: a CPU can fill in, or it only needs one. */
@@ -447,6 +451,8 @@ export interface MemoryState {
   winner: string | 'draw' | null;
   lastResult: 'match' | 'miss' | null;
   moves: number;
+  /** Server-only: unmatched cards shown so far, latest last (what a CPU can recall). */
+  seen?: number[];
 }
 
 export type MemoryMove = { action: 'flip'; index: number };
@@ -1023,6 +1029,8 @@ export type ClientMessage =
   | { type: 'startGame'; options?: GameOptions }
   /** Host only, between games: same room, code and scores, different game. */
   | { type: 'changeGame'; game: GameId }
+  /** Host only, mid-game: call it off and take everyone back to the lobby. */
+  | { type: 'endGame' }
   | { type: 'addBot' }
   | { type: 'removeBot' }
   | { type: 'leaveRoom' }

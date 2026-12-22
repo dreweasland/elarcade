@@ -396,6 +396,25 @@ body {
 .help-dialog .btn {
   width: 100%;
 }
+.leave-dialog {
+  width: min(92vw, 360px);
+  margin: auto;
+  text-align: center;
+  color: var(--text);
+  background: var(--bg-2);
+}
+.leave-dialog .btn {
+  width: 100%;
+}
+.leave-dialog p {
+  margin: 8px 0 18px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+.leave-dialog .link-btn {
+  margin-top: 10px;
+}
+.leave-dialog::backdrop,
 .help-dialog::backdrop,
 .picker-dialog::backdrop,
 .name-dialog::backdrop {
