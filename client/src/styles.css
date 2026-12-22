@@ -3263,6 +3263,192 @@ body {
   color: var(--neon-green);
 }
 
+/* Liftoff — co-op word guessing */
+.lo-board {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(96vw, 480px);
+}
+.lo-board p {
+  margin: 0;
+}
+.lo-sky {
+  position: relative;
+  width: 100%;
+  height: 170px;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--panel-border);
+  background:
+    radial-gradient(circle, #fff 1px, transparent 1.6px) 0 0 / 67px 53px,
+    radial-gradient(circle, var(--neon-cyan) 1px, transparent 1.6px) 21px 30px / 89px 71px,
+    linear-gradient(#0a0118, #2a1255);
+}
+.lo-rocket {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  height: 145px;
+  margin-left: -40px;
+}
+.lo-pad {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  width: 96px;
+  height: 5px;
+  margin-left: -48px;
+  border-radius: 3px;
+  background: var(--panel-border);
+}
+.lo-body {
+  fill: #f3eaff;
+}
+.lo-fin {
+  fill: var(--neon-pink);
+}
+.lo-window {
+  fill: #14082b;
+  stroke: var(--neon-cyan);
+  stroke-width: 2;
+}
+.lo-tank {
+  fill: #14082b;
+}
+.lo-fuel {
+  fill: var(--neon-green);
+  transition: y 0.4s ease, height 0.4s ease;
+}
+.lo-fuel.low {
+  fill: var(--neon-pink);
+}
+.lo-flame {
+  fill: var(--neon-yellow);
+  opacity: 0;
+}
+.lo-sky.scanning .lo-rocket {
+  animation: lo-rumble 0.12s linear infinite;
+}
+.lo-sky.launched .lo-flame {
+  opacity: 1;
+}
+.lo-sky.launched .lo-rocket {
+  animation: lo-launch 2.2s ease-in 0.3s both;
+}
+.lo-sky.grounded .lo-rocket {
+  transform: rotate(8deg);
+  transform-origin: 50% 80%;
+  animation: lo-slump 0.7s ease;
+}
+@keyframes lo-rumble {
+  0%, 100% { transform: translateX(-1px); }
+  50% { transform: translateX(1px); }
+}
+@keyframes lo-launch {
+  0% { transform: translateY(0); }
+  25% { transform: translateY(3px); }
+  100% { transform: translateY(-240px); }
+}
+@keyframes lo-slump {
+  0% { transform: rotate(0); }
+  50% { transform: rotate(12deg); }
+  100% { transform: rotate(8deg); }
+}
+.lo-meta {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+.lo-word {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+}
+.lo-tile {
+  flex: 0 1 42px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 2px solid var(--panel-border);
+  background: var(--panel);
+  font-size: 24px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.lo-tile.on {
+  border-color: var(--neon-green);
+  color: var(--neon-green);
+  animation: lo-flip 0.35s ease backwards;
+}
+.lo-tile.missed {
+  color: var(--neon-pink);
+}
+.lo-tile.scan {
+  animation: lo-scan 0.45s ease infinite alternate;
+}
+@keyframes lo-flip {
+  0% { transform: rotateX(90deg); }
+  100% { transform: rotateX(0); }
+}
+@keyframes lo-scan {
+  0% { border-color: var(--panel-border); }
+  100% { border-color: var(--neon-cyan); }
+}
+.lo-status {
+  font-weight: 800;
+  text-align: center;
+}
+.lo-status.launched {
+  color: var(--neon-green);
+}
+.lo-status.grounded {
+  color: var(--neon-pink);
+}
+.lo-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.lo-row {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+.lo-key {
+  flex: 0 1 42px;
+  height: 46px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel);
+  color: var(--text);
+  font: 800 17px 'Rubik', sans-serif;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.lo-key:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.lo-key.hit {
+  color: var(--neon-green);
+  border-color: var(--neon-green);
+}
+.lo-key.miss {
+  opacity: 0.2;
+}
+.lo-key.pending {
+  opacity: 1;
+  border-color: var(--neon-cyan);
+}
+
 /* Error boundary fallback */
 .error-screen {
   display: flex;

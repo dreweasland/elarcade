@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GAMES, GameId, GameMove } from '../../shared/protocol.js';
+import { BOT_GAMES, GAMES, GameId, GameMove } from '../../shared/protocol.js';
 import { GAME_MODULES } from '../src/games/index.js';
 import { botCheckers } from '../src/games/bots.js';
 import { isPlayable } from '../src/games/uno.js';
@@ -60,6 +60,8 @@ const MOVES: Partial<Record<GameId, (s: any, id: string) => unknown>> = {
       ? { action: 'submitText', text: 'hi' }
       : { action: 'submitDrawing', strokes: [{ color: '#fff', width: 4, points: [1, 2] }] };
   },
+  liftoff: (s, id) =>
+    s.turn === id ? { action: 'guess', letter: one([...'abcdefghijklmnopqrstuvwxyz'].filter((l) => !s.guessed.includes(l))) } : null,
   fishbowl: (s, id) => {
     if (s.phase === 'writing') return s.submitted.includes(id) ? null : { action: 'submitWords', words: ['a', 'b', 'c'] };
     if (s.clueGiver !== id) return null;
@@ -67,15 +69,15 @@ const MOVES: Partial<Record<GameId, (s: any, id: string) => unknown>> = {
   },
 };
 
-function playOut(game: GameId, n: number, leaveAt: number | null): void {
+function playOut(game: GameId, n: number, leaveAt: number | null, bots = false): any {
   const mod = GAME_MODULES[game];
   let ids = Array.from({ length: n }, (_, i) => `p${i}`);
   let state: any = mod.createState(ids, one(ids), {});
-  const chooser = MOVES[game] ?? mod.botMove!;
+  const chooser = (bots ? undefined : MOVES[game]) ?? mod.botMove!;
   for (let step = 0; step < 20_000; step++) {
     if (state.winner) {
       assert.ok(state.winner === 'draw' || ids.includes(state.winner), `${game}: odd winner ${state.winner}`);
-      return;
+      return state;
     }
     if (step === leaveAt && mod.removePlayer) {
       const gone = one(ids);
@@ -108,6 +110,55 @@ for (const { id, minPlayers, maxPlayers } of Object.values(GAMES)) {
     }
   });
 }
+
+test('every advertised CPU game has a CPU, and CPUs can finish it', () => {
+  const withBots = Object.values(GAMES).filter((g) => GAME_MODULES[g.id].botMove).map((g) => g.id);
+  assert.deepEqual([...BOT_GAMES].sort(), withBots.sort());
+  for (const id of BOT_GAMES) {
+    for (let i = 0; i < 10; i++) playOut(id, i % 2 ? GAMES[id].minPlayers : GAMES[id].maxPlayers, null, true);
+  }
+});
+
+test('battleship CPU hunts sensibly without peeking', () => {
+  let shots = 0;
+  for (let i = 0; i < 100; i++) {
+    const end = playOut('battleship', 2, null, true);
+    shots += Math.max(...Object.values<any>(end.boards).map((b) => b.shots.length));
+  }
+  // Random fire averages ~95 to win; a cheat needs 17.
+  assert.ok(shots / 100 > 30 && shots / 100 < 70, `averaged ${shots / 100} shots`);
+
+  // Same visible board, different hidden fleets: the target must not change.
+  const mod = GAME_MODULES.battleship;
+  const s: any = mod.createState(['a', 'b'], 'a');
+  s.phase = 'firing';
+  s.boards.b = { shots: [44, 45], hits: [44, 45], ships: [{ name: 'x', size: 3, cells: [44, 45, 46], sunk: false }] };
+  for (let i = 0; i < 40; i++) assert.ok([43, 46].includes((mod.botMove!(s, 'a') as any).cell));
+});
+
+test('uno CPU calls UNO and names a real color', () => {
+  const mod = GAME_MODULES.uno;
+  const s: any = mod.createState(['a', 'b'], 'a');
+  s.hands.a = [{ id: 'w', color: 'wild', kind: 'wild' }, { id: 'g', color: 'green', kind: 'number', value: 99 }];
+  s.topColor = 'red';
+  assert.deepEqual(mod.botMove!(s, 'a'), { action: 'play', cardId: 'w', chosenColor: 'green', uno: true });
+});
+
+test('liftoff: the word is hidden until the mission ends', () => {
+  const mod = GAME_MODULES.liftoff;
+  let s: any = mod.createState(['a', 'b'], 'a', { size: 'small' });
+  const word: string = s.word;
+  assert.ok(word.length <= 4 && s.fuel === 9);
+  assert.ok(!('word' in mod.viewFor!(s, 'a')));
+  assert.ok(mod.applyMove(s, 'b', { action: 'guess', letter: 'e' }).error);
+  assert.ok(mod.applyMove(s, 'a', { action: 'guess', letter: 'E!' }).error);
+  s = mod.removePlayer!(s, 'a');
+  assert.equal(s.turn, 'b'); // one player can carry on
+  for (const letter of new Set(word)) s = mod.applyMove(s, 'b', { action: 'guess', letter }).state;
+  assert.equal(s.outcome, 'launched');
+  assert.equal(s.winner, 'draw');
+  assert.equal((mod.viewFor!(s, null) as any).word, word);
+});
 
 test('memory: face-down card ids do not reveal pairs', () => {
   const s: any = GAME_MODULES.memory.createState(['a', 'b'], 'a');

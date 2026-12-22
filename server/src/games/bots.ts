@@ -4,6 +4,8 @@
 // timer so moves feel natural and animations get to play.
 
 import {
+  BattleshipMove,
+  BattleshipState,
   C4_COLS,
   C4_ROWS,
   CardRank,
@@ -22,8 +24,13 @@ import {
   RpsPick,
   RpsState,
   TicTacToeState,
+  UnoCard,
+  UnoColor,
+  UnoMove,
+  UnoState,
   WINNING_LINES,
 } from '../../../shared/protocol.js';
+import { isPlayable } from './uno.js';
 
 const pick = <T>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
@@ -245,4 +252,103 @@ export function botLudo(state: LudoState, botId: string): { action: 'roll' } | {
     return { action: 'move', token: best };
   }
   return null;
+}
+
+// --- UNO -------------------------------------------------------------------
+
+export function botUno(state: UnoState, botId: string): UnoMove | null {
+  if (state.winner || state.turn !== botId) return null;
+  const hand = state.hands[botId] ?? [];
+  const top = state.discard[state.discard.length - 1];
+  const options = state.pendingPlay
+    ? hand.filter((c) => c.id === state.pendingPlay!.cardId)
+    : hand.filter((c) => isPlayable(c, top, state.topColor));
+  if (!options.length) return { action: 'draw' };
+
+  // Hand sizes are public, so reacting to a rival who's nearly out is fair.
+  const rivals = state.seating.filter((id) => id !== botId);
+  const danger = rivals.some((id) => state.hands[id].length <= 2);
+  const value = (c: UnoCard): number => {
+    if (c.kind === 'number') return 2;
+    if (c.kind === 'wild') return 0; // save wilds for when nothing else fits
+    if (c.kind === 'wild4') return danger ? 4 : -1;
+    return danger ? 3 : 1; // skip / reverse / draw 2
+  };
+  const best = Math.max(...options.map(value));
+  const card = pick(options.filter((c) => value(c) === best));
+  const rest = hand.filter((c) => c.id !== card.id);
+  return {
+    action: 'play',
+    cardId: card.id,
+    chosenColor: card.color === 'wild' ? commonestColor(rest) : undefined,
+    uno: rest.length === 1,
+  };
+}
+
+function commonestColor(cards: UnoCard[]): UnoColor {
+  const colors: UnoColor[] = ['red', 'yellow', 'green', 'blue'];
+  const count = (color: UnoColor) => cards.filter((c) => c.color === color).length;
+  const most = Math.max(...colors.map(count));
+  return pick(colors.filter((c) => count(c) === most));
+}
+
+// --- Battleship ------------------------------------------------------------
+
+export function botBattleship(state: BattleshipState, botId: string): BattleshipMove | null {
+  if (state.winner) return null;
+  if (state.phase === 'placing') {
+    return state.ready.includes(botId) ? null : { action: 'place', ships: randomFleet(state) };
+  }
+  if (state.turn !== botId) return null;
+  const oppId = Object.keys(state.boards).find((id) => id !== botId);
+  if (!oppId) return null;
+
+  // Play fair: use only what a human sees — shots, hits, and sunk ships.
+  const { shots, hits, ships } = state.boards[oppId];
+  const { size } = state;
+  const sunk = new Set(ships.filter((s) => s.sunk).flatMap((s) => s.cells));
+  const wounded = new Set(hits.filter((c) => !sunk.has(c)));
+  const fired = new Set(shots);
+  const step = (cell: number, dr: number, dc: number): number | null => {
+    const r = Math.floor(cell / size) + dr;
+    const c = (cell % size) + dc;
+    return r >= 0 && r < size && c >= 0 && c < size ? r * size + c : null;
+  };
+
+  // Finish off a wounded ship: prefer squares that extend a line of hits.
+  const inLine: number[] = [];
+  const beside: number[] = [];
+  for (const cell of wounded) {
+    for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const target = step(cell, dr, dc);
+      if (target === null || fired.has(target)) continue;
+      const behind = step(cell, -dr, -dc);
+      (behind !== null && wounded.has(behind) ? inLine : beside).push(target);
+    }
+  }
+  if (inLine.length) return { action: 'fire', cell: pick(inLine) };
+  if (beside.length) return { action: 'fire', cell: pick(beside) };
+
+  // Otherwise search in a checkerboard — every ship covers one of its squares.
+  const open = Array.from({ length: size * size }, (_, i) => i).filter((i) => !fired.has(i));
+  const checker = open.filter((i) => (Math.floor(i / size) + (i % size)) % 2 === 0);
+  return { action: 'fire', cell: pick(checker.length ? checker : open) };
+}
+
+function randomFleet({ fleet, size }: BattleshipState): Array<{ name: string; cells: number[] }> {
+  const taken = new Set<number>();
+  return fleet.map((ship) => {
+    // Always terminates: the fleet covers a small fraction of the board.
+    for (;;) {
+      const across = Math.random() < 0.5;
+      const along = Math.floor(Math.random() * (size - ship.size + 1));
+      const lane = Math.floor(Math.random() * size);
+      const cells = Array.from({ length: ship.size }, (_, k) =>
+        across ? lane * size + along + k : (along + k) * size + lane,
+      );
+      if (cells.some((c) => taken.has(c))) continue;
+      cells.forEach((c) => taken.add(c));
+      return { name: ship.name, cells };
+    }
+  });
 }

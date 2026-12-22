@@ -34,7 +34,8 @@ export type GameId =
   | 'oldmaid'
   | 'rps'
   | 'checkers'
-  | 'ludo';
+  | 'ludo'
+  | 'liftoff';
 
 /** Optional config the host can choose in the lobby before starting. */
 export interface GameOptions {
@@ -85,6 +86,8 @@ export const BOT_GAMES: GameId[] = [
   'rps',
   'checkers',
   'ludo',
+  'uno',
+  'battleship',
 ];
 
 /** Short player-count badge, e.g. "2P" or "2–4P", derived from min/max. */
@@ -163,6 +166,15 @@ export const GAMES: Record<GameId, GameInfo> = {
     category: 'strategy',
     minPlayers: 2,
     maxPlayers: 4,
+  },
+  liftoff: {
+    id: 'liftoff',
+    name: 'Liftoff',
+    tagline: 'Crack the word together before the fuel runs out!',
+    icon: '🚀',
+    category: 'party',
+    minPlayers: 1,
+    maxPlayers: 6,
   },
   drawguess: {
     id: 'drawguess',
@@ -904,6 +916,32 @@ export interface LudoState {
 
 export type LudoMove = { action: 'roll' } | { action: 'move'; token: number };
 
+// --- Liftoff (co-op word guessing) -----------------------------------------
+
+export interface LiftoffState {
+  kind: 'liftoff';
+  seating: string[];
+  turn: string | null;
+  /** The answer. Server-only until `outcome` is set. */
+  word?: string;
+  /** Hint shown to the crew, e.g. "Animal". */
+  category: string;
+  /** One entry per letter of the word; null until someone finds it. */
+  letters: (string | null)[];
+  /** Every letter tried so far, right or wrong. */
+  guessed: string[];
+  /** Misses left before the rocket is grounded. */
+  fuel: number;
+  maxFuel: number;
+  lastGuess: { by: string; letter: string; hits: number } | null;
+  outcome: 'launched' | 'grounded' | null;
+  /** Co-op: always 'draw' once finished (no session win) — see `outcome`. */
+  winner: 'draw' | null;
+  moves: number;
+}
+
+export type LiftoffMove = { action: 'guess'; letter: string };
+
 export type GameState =
   | TicTacToeState
   | ConnectFourState
@@ -922,7 +960,8 @@ export type GameState =
   | OldMaidState
   | RpsState
   | CheckersState
-  | LudoState;
+  | LudoState
+  | LiftoffState;
 export type GameMove =
   | TicTacToeMove
   | ConnectFourMove
@@ -941,7 +980,8 @@ export type GameMove =
   | OldMaidMove
   | RpsMove
   | CheckersMove
-  | LudoMove;
+  | LudoMove
+  | LiftoffMove;
 
 export interface RoomState {
   code: string;

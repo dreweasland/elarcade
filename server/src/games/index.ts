@@ -36,6 +36,13 @@ import { applyRpsMove, createRps, viewRps } from './rps.js';
 import { applyCheckersMove, createCheckers } from './checkers.js';
 import { applyLudoMove, createLudo, removeLudoPlayer } from './ludo.js';
 import {
+  applyLiftoffMove,
+  createLiftoff,
+  removeLiftoffPlayer,
+  viewLiftoff,
+} from './liftoff.js';
+import {
+  botBattleship,
   botCheckers,
   botChutes,
   botConnectFour,
@@ -45,6 +52,7 @@ import {
   botPig,
   botRps,
   botTicTacToe,
+  botUno,
   chutesBotDelay,
 } from './bots.js';
 
@@ -109,11 +117,13 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
     applyMove: (state, playerId, move) =>
       applyBattleshipMove(state as any, playerId, move as any),
     viewFor: (state, viewerId) => viewBattleship(state as any, viewerId),
+    botMove: (state, botId) => botBattleship(state as any, botId),
   },
   uno: {
     createState: (ids, first) => createUno(ids, first),
     applyMove: (state, playerId, move) => applyUnoMove(state as any, playerId, move as any),
     viewFor: (state, viewerId) => viewUno(state as any, viewerId),
+    botMove: (state, botId) => botUno(state as any, botId),
     removePlayer: (state, id) => removeUnoPlayer(state as any, id),
   },
   memory: {
@@ -202,5 +212,11 @@ export const GAME_MODULES: Record<GameId, GameModule> = {
     applyMove: (state, playerId, move) => applyLudoMove(state as any, playerId, move as any),
     botMove: (state, botId) => botLudo(state as any, botId),
     removePlayer: (state, id) => removeLudoPlayer(state as any, id),
+  },
+  liftoff: {
+    createState: (ids, first, options) => createLiftoff(ids, first, options),
+    applyMove: (state, playerId, move) => applyLiftoffMove(state as any, playerId, move as any),
+    viewFor: (state) => viewLiftoff(state as any),
+    removePlayer: (state, id) => removeLiftoffPlayer(state as any, id),
   },
 };

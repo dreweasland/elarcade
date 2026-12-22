@@ -73,7 +73,8 @@ Other engine facts worth knowing:
   proxy** — `room.players[0]` is the creator/host at game start. Gate the client UI on
   `room.hostId` (they coincide). Don't change the `GameModule` signature for this.
 - **Non-competitive games finish via `winner: 'draw'`** (so `settleResult` awards no points)
-  and should suppress the generic banner and show their own wrap-up in the board.
+  and should suppress the generic banner and show their own wrap-up in the board
+  (add the kind to `OWN_WRAP_UP` in RoomScreen).
 - `Math.random()` is used freely server-side (e.g. `pickWord`, room codes) — no determinism
   constraint in this repo.
 
@@ -83,4 +84,4 @@ The home screen (`HomeScreen.tsx`) is **categorized + filterable**, not a flat l
 `GAMES` entry needs a **`category`** (one of `CATEGORIES`: strategy/dice/party/cards/race);
 it then auto-slots into the right section and filter chip. The player-count filter/badge is
 **derived** from `minPlayers`/`maxPlayers` (`isDuo`, `playerCountLabel`) — don't add a
-separate field. Telephone (3–8) and Fishbowl (4–8) are the games that seat more than 4.
+separate field. Telephone (3–8), Fishbowl (4–8) and Liftoff (1–6, co-op) seat more than 4.

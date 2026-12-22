@@ -20,8 +20,12 @@ import { OldMaidBoard } from './OldMaidBoard.tsx';
 import { RpsBoard } from './RpsBoard.tsx';
 import { CheckersBoard } from './CheckersBoard.tsx';
 import { LudoBoard } from './LudoBoard.tsx';
+import { LiftoffBoard } from './LiftoffBoard.tsx';
 import { GameIcon } from './GameIcon.tsx';
 import { AvatarIcon } from './AvatarIcon.tsx';
+
+/** Games without an individual winner: no win counter, and their boards announce the result. */
+const OWN_WRAP_UP = new Set<GameId>(['telephone', 'fishbowl', 'liftoff']);
 
 export function RoomScreen() {
   const { state, arcade } = useArcade();
@@ -79,7 +83,8 @@ export function RoomScreen() {
       }
     }
 
-    if (winner && !prev.current.hadWinner) {
+    // Liftoff holds its result back for a beat, so its board plays its own sounds.
+    if (winner && !prev.current.hadWinner && g?.kind !== 'liftoff') {
       if (winner === 'draw') sfx.draw();
       else if (winner === state.youId) sfx.win();
       else if (state.role === 'spectator') sfx.join();
@@ -99,7 +104,8 @@ export function RoomScreen() {
 
   let banner = '';
   if (room.status === 'waiting') {
-    banner = 'Waiting for a friend to join…';
+    banner =
+      room.players.length >= info.minPlayers ? 'Ready to start!' : 'Waiting for a friend to join…';
   } else if (room.status === 'playing' && g && g.kind === 'battleship' && g.phase === 'placing') {
     banner = isSpectator
       ? 'Fleets are being placed…'
@@ -112,6 +118,7 @@ export function RoomScreen() {
     (g.kind === 'drawguess' ||
       g.kind === 'telephone' ||
       g.kind === 'fishbowl' ||
+      g.kind === 'liftoff' ||
       g.kind === 'rps' ||
       g.kind === 'pig' ||
       g.kind === 'zombie' ||
@@ -127,7 +134,7 @@ export function RoomScreen() {
       banner = t ? `${t.name}'s turn` : 'Waiting…';
     }
   } else if (room.status === 'finished' && g) {
-    if (g.kind === 'telephone' || g.kind === 'fishbowl') banner = ''; // board shows its own wrap-up
+    if (OWN_WRAP_UP.has(g.kind)) banner = ''; // board shows its own wrap-up
     else if (g.winner === 'draw') banner = "It's a draw!";
     else if (g.winner === state.youId) banner = 'You win!';
     else banner = `${room.players.find((p) => p.id === g.winner)?.name ?? 'Player'} wins!`;
@@ -174,7 +181,7 @@ export function RoomScreen() {
 
       {/* Session win-counter scoreboard — meaningless for the non-competitive
           games (always 0-0), whose own boards already show the roster. */}
-      {!(g && (g.kind === 'telephone' || g.kind === 'fishbowl')) && (
+      {!(g && OWN_WRAP_UP.has(g.kind)) && (
         <Scoreboard room={room} youId={state.youId} />
       )}
 
@@ -340,6 +347,14 @@ export function RoomScreen() {
           onRoll={() => arcade.move({ action: 'roll' })}
           onMove={(token) => arcade.move({ action: 'move', token })}
         />
+      ) : g && g.kind === 'liftoff' ? (
+        <LiftoffBoard
+          game={g}
+          players={room.players}
+          youId={state.youId}
+          canPlay={!isSpectator && !sittingOut}
+          onGuess={(letter) => arcade.move({ action: 'guess', letter })}
+        />
       ) : (
         <div className="board-placeholder">
           <span className="big-icon">
@@ -376,8 +391,10 @@ type Size = 'small' | 'medium' | 'large';
 const SIZE_INFO: Partial<Record<GameId, Record<Size, string>>> = {
   memory: { small: '4×4 · 8 pairs', medium: '4×6 · 12 pairs', large: '6×6 · 18 pairs' },
   dots: { small: '3×3 boxes', medium: '5×4 boxes', large: '6×5 boxes' },
+  liftoff: { small: '3–4 letters', medium: '5–6 letters', large: '7+ letters' },
 };
 const SIZE_KEYS: Size[] = ['small', 'medium', 'large'];
+const WORD_SIZES: Record<Size, string> = { small: 'Short', medium: 'Medium', large: 'Long' };
 
 /** Lobby shown while a room waits to start: roster + host Start button. */
 function WaitingLobby({
@@ -439,7 +456,7 @@ function WaitingLobby({
         </p>
         {sizeInfo && (
           <div className="size-picker">
-            <span className="field-label">Board size</span>
+            <span className="field-label">{room.game === 'liftoff' ? 'Word length' : 'Board size'}</span>
             <div className="size-options">
               {SIZE_KEYS.map((key) => (
                 <button
@@ -447,7 +464,7 @@ function WaitingLobby({
                   className={`size-btn ${size === key ? 'selected' : ''}`}
                   onClick={() => setSize(key)}
                 >
-                  <b>{key.charAt(0).toUpperCase() + key.slice(1)}</b>
+                  <b>{room.game === 'liftoff' ? WORD_SIZES[key] : key.charAt(0).toUpperCase() + key.slice(1)}</b>
                   <span>{sizeInfo[key]}</span>
                 </button>
               ))}
